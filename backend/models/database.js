@@ -361,7 +361,7 @@ console.log('✅ Email tables initialized successfully');
           method ENUM('mpesa', 'emola', 'mercadopago', 'visa_mastercard', 'paymoz') NOT NULL,
           reference_code VARCHAR(100) UNIQUE,
           transaction_id VARCHAR(100),
-          status ENUM('pending', 'processing', 'active', 'scheduled', 'expired', 'failed', 'cancelled') DEFAULT 'pending',
+          status ENUM('pending', 'processing', 'activating', 'active', 'scheduled', 'expired', 'failed', 'cancelled') DEFAULT 'pending',
           created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
           activated_at TIMESTAMP NULL,
           expires_at TIMESTAMP NULL,
@@ -373,7 +373,7 @@ console.log('✅ Email tables initialized successfully');
       `);
 
       try {
-        await this.query(`ALTER TABLE billing MODIFY COLUMN status ENUM('pending', 'processing', 'active', 'scheduled', 'expired', 'failed', 'cancelled') DEFAULT 'pending'`);
+        await this.query(`ALTER TABLE billing MODIFY COLUMN status ENUM('pending', 'processing', 'activating', 'active', 'scheduled', 'expired', 'failed', 'cancelled') DEFAULT 'pending'`);
         await this.query(`ALTER TABLE billing MODIFY COLUMN method ENUM('mpesa', 'emola', 'mercadopago', 'visa_mastercard', 'paymoz', 'manual') NOT NULL`);
       } catch (e) {
         console.warn('⚠️ Não foi possível atualizar colunas legadas de billing:', e.message);

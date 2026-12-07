@@ -27,6 +27,7 @@ import {
 import NotificationsSystem from './NotificationsSystem';
 import MozhostChat from './MozhostChat';
 import SuspendedScreen from './SuspendedScreen';
+import PlanExpiryBanner from './PlanExpiryBanner';
 
 const API = 'https://api.mozhost.shop';
 
@@ -175,6 +176,7 @@ const DashboardLayout = ({ children, currentPage = 'dashboard' }) => {
           </div>
         </div>
 
+        <PlanExpiryBanner />
         {/* Page content */}
         <main className="flex-1 py-6">
           <div className="px-4 sm:px-6 lg:px-8">

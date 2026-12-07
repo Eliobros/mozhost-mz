@@ -154,18 +154,22 @@ API criada automaticamente pelo MozHost.
       files: {
         'index.js': `
         require('dotenv').config();
-        const { default: makeWASocket, DisconnectReason, initAuthCreds, BufferJSON, proto } = require('baileys');
+        const { default: makeWASocket, DisconnectReason, initAuthCreds, BufferJSON, proto, useMultiFileAuthState } = require('baileys');
 const P = require('pino');
 const fs = require('fs');
 const path = require('path');
 const qrcode = require('qrcode');
-const { MongoClient } = require('mongodb');
 
 const prefix = process.env.PREFIX || '!';
 const ownerNumber = process.env.OWNER_NUMBER || '';
 const MONGO_URI = process.env.MONGO_URI || '';
 const DB_NAME = process.env.DB_NAME || 'mozhost_bot';
 const COLLECTION_NAME = 'sessao';
+// Sessão do WhatsApp: MongoDB se MONGO_URI estiver definida, senão arquivos locais.
+const USE_MONGO = !!MONGO_URI;
+// Pasta de sessão persistente (montada pelo MozHost em /app/session, fora do código,
+// para sobreviver a reinício, recriação e deploy). Sem a montagem, usa ./auth.
+const SESSION_DIR = process.env.SESSION_DIR || (fs.existsSync('/app/session') ? '/app/session' : './auth');
 
 // Arquivos de estado
 const QR_FILE = './qr.txt';
@@ -327,8 +331,10 @@ async function handleMessage(sock, msg) {
 // CONEXÃO COM WHATSAPP
 // ============================================
 async function connectToWhatsApp(collection) {
-  // Sessão salva no MongoDB em vez de arquivos locais
-  const { state, saveCreds } = await useMongoAuthState(collection);
+  // Sessão salva no MongoDB (se configurado) ou em arquivos locais persistentes
+  const { state, saveCreds } = USE_MONGO
+    ? await useMongoAuthState(collection)
+    : await useMultiFileAuthState(SESSION_DIR);
 
   const sock = makeWASocket({
     auth: state,
@@ -368,10 +374,17 @@ async function connectToWhatsApp(collection) {
         console.log('⏳ Reconectando em 3 segundos...');
         setTimeout(() => connectToWhatsApp(collection), 3000);
       } else {
-        // Limpar sessão do MongoDB ao deslogar
-        console.log('🛑 Bot deslogado. Limpando sessão do banco...');
-        await collection.deleteMany({});
-        console.log('🗑️ Sessão removida. Reinicie o bot para escanear novo QR.');
+        // Limpar a sessão ao deslogar
+        console.log('Bot deslogado. Limpando sessão...');
+        if (USE_MONGO) {
+          await collection.deleteMany({});
+        } else {
+          // Apaga o conteúdo (a pasta pode ser um volume montado e não pode ser removida)
+          for (const entry of fs.readdirSync(SESSION_DIR)) {
+            fs.rmSync(path.join(SESSION_DIR, entry), { recursive: true, force: true });
+          }
+        }
+        console.log('Sessão removida. Reinicie o bot para escanear novo QR.');
       }
     }
 
@@ -424,19 +437,30 @@ async function start() {
   console.log(\`👤 Owner: \${ownerNumber || 'Não configurado'}\`);
   console.log('');
 
-  // Verificar MONGO_URI
-  if (!MONGO_URI) {
-    console.error('❌ MONGO_URI não configurada no .env!');
-    process.exit(1);
+  // Sessão: MongoDB (se MONGO_URI definida) ou arquivos locais
+  let collection = null;
+  if (USE_MONGO) {
+    let MongoClient;
+    try {
+      ({ MongoClient } = require('mongodb'));
+    } catch (e) {
+      console.error('❌ Pacote "mongodb" não instalado. Rode: npm install mongodb');
+      process.exit(1);
+    }
+    console.log('🔄 Sessão: MongoDB. Conectando...');
+    try {
+      const client = new MongoClient(MONGO_URI);
+      await client.connect();
+      collection = client.db(DB_NAME).collection(COLLECTION_NAME);
+      console.log('✅ MongoDB conectado!');
+    } catch (e) {
+      console.error('❌ Falha ao conectar ao MongoDB. Confira a MONGO_URI no .env: ' + e.message);
+      process.exit(1);
+    }
+  } else {
+    fs.mkdirSync(SESSION_DIR, { recursive: true });
+    console.log('🔄 Sessão: arquivos locais (' + SESSION_DIR + ')');
   }
-
-  // Conectar ao MongoDB
-  console.log('🔄 Conectando ao MongoDB...');
-  const client = new MongoClient(MONGO_URI);
-  await client.connect();
-  console.log('✅ MongoDB conectado!');
-
-  const collection = client.db(DB_NAME).collection(COLLECTION_NAME);
 
   // Criar diretórios necessários
   if (!fs.existsSync('./commands')) {
@@ -583,7 +607,14 @@ OWNER_NUMBER=5511999999999
 
 # MozHost
 BOT_NAME=MozHost Bot
-BOT_VERSION=1.0.0`,
+BOT_VERSION=1.0.0
+
+# Sessão do WhatsApp
+# Padrão: arquivos locais em pasta persistente (não precisa configurar nada).
+# Para guardar a sessão no MongoDB, preencha MONGO_URI (e opcionalmente DB_NAME).
+# Deixe MONGO_URI vazia para usar arquivos.
+# MONGO_URI=mongodb+srv://usuario:senha@cluster.mongodb.net
+# DB_NAME=mozhost_bot`,
 
         'package.json': JSON.stringify({
           name: 'mozhost-baileys-bot',

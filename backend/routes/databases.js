@@ -32,9 +32,12 @@ router.get('/', auth, async (req, res) => {
       db.containers = db.containers ? db.containers.split(',') : [];
     });
 
+    const limits = await database.query('SELECT max_containers FROM users WHERE id = ?', [req.user.userId]);
     res.json({
       databases,
-      total_cost: databases.length * 5
+      total_cost: databases.length * 5,
+      limit: limits[0]?.max_containers ?? null,
+      used: databases.length
     });
   } catch (error) {
     console.error('Error listing databases:', error);
@@ -59,7 +62,17 @@ router.post('/', auth, async (req, res) => {
       return res.status(400).json({ error: 'Invalid database type' });
     }
 
-    // Coins removidos: criar database faz parte do plano escolhido.
+    // Limite por plano: o número de databases é igual ao de containers do plano.
+    // Quem faz upgrade mantém o que já criou e pode criar até o novo limite;
+    // quem faz downgrade mantém o que tem, mas não cria mais até ficar abaixo do limite.
+    const quota = await databaseManager.checkDatabaseQuota(req.user.userId);
+    if (!quota.allowed) {
+      return res.status(403).json({
+        error: `O seu plano ${quota.plan} permite no máximo ${quota.limit} database(s) e você já tem ${quota.used}. Faça upgrade para criar mais.`,
+        limit: quota.limit,
+        used: quota.used
+      });
+    }
     const result = await databaseManager.createDatabase(req.user.userId, {
       name,
       type,

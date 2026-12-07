@@ -507,3 +507,8 @@ setTimeout(() => {
 setInterval(() => {
   checkAccountLifecycle();
 }, 60 * 60 * 1000);
+
+// Confirma pagamentos SkyWallet que ficaram pendentes (webhook perdido).
+setInterval(() => {
+  billingRoutes.reconcilePending();
+}, 2 * 60 * 1000);

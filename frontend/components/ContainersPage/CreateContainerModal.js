@@ -1,5 +1,5 @@
 import React from 'react';
-import { X, Coins, Loader2 } from 'lucide-react';
+import { X, Loader2 } from 'lucide-react';
 
 const CreateContainerModal = ({
   form,
@@ -14,6 +14,11 @@ const CreateContainerModal = ({
     ? (form.template === 'bot-telegram' ? 'TELEGRAM_BOT_TOKEN' : 'DISCORD_BOT_TOKEN')
     : null;
   const hasToken = !!((tokenKey && form.environment?.[tokenKey]) || '').toString().trim();
+  // Sessão do bot Baileys: arquivos locais (padrão) ou MongoDB
+  const isBaileys = form.template === 'bot-baileys';
+  const useMongo = isBaileys && form.sessionStorage === 'mongodb';
+  const uriOk = /^mongodb(\+srv)?:\/\/\S+$/.test((form.mongoUri || '').trim());
+  const sessionInvalid = useMongo && !form.autoCreateMongo && !uriOk;
 
   return (
     <div className="fixed inset-0 bg-gray-600 bg-opacity-50 flex items-center justify-center p-4 z-50">
@@ -31,12 +36,8 @@ const CreateContainerModal = ({
 
         <div className="p-6 space-y-4">
           <div className="text-sm">
-            <div className="inline-flex items-center bg-blue-50 border border-blue-200 text-blue-800 rounded-md px-3 py-1">
-              <Coins className="w-4 h-4 mr-2" />
-            </div>
-            <p className="mt-2 text-xs text-gray-600">
+            <p className="text-xs text-gray-600">
               A criação é limitada pelo <span className="font-semibold">seu plano</span> (quantidade de containers).
-              Coins são usadas para extras como databases e upgrade de storage.
             </p>
           </div>
 
@@ -274,6 +275,105 @@ const CreateContainerModal = ({
                 </div>
               )}
 
+              {/* Onde guardar a sessão do WhatsApp (somente Baileys) */}
+              {isBaileys && (
+                <div className="mt-4">
+                  <label className="block text-sm font-medium text-gray-700 mb-2">
+                    Onde guardar a sessão do WhatsApp?
+                  </label>
+                  <div className="space-y-2">
+                    <button
+                      type="button"
+                      onClick={() => setForm({ ...form, sessionStorage: 'files' })}
+                      disabled={isCreating}
+                      className={`w-full p-3 border-2 rounded-lg text-left transition-all ${
+                        !useMongo ? 'border-green-500 bg-green-50' : 'border-gray-300 hover:border-green-300'
+                      } disabled:opacity-50 disabled:cursor-not-allowed`}
+                    >
+                      <div className="flex items-start">
+                        <div className="flex-1">
+                          <div className="font-medium text-sm">
+                            Arquivo local <span className="text-green-700 text-xs font-semibold">(recomendado)</span>
+                          </div>
+                          <div className="text-xs text-gray-600 mt-1">
+                            Sem configuração. A sessão fica numa pasta que não é apagada ao reiniciar, recriar ou fazer deploy.
+                          </div>
+                        </div>
+                        {!useMongo && <div className="text-green-500">✓</div>}
+                      </div>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setForm({ ...form, sessionStorage: 'mongodb', autoCreateMongo: form.autoCreateMongo ?? true })}
+                      disabled={isCreating}
+                      className={`w-full p-3 border-2 rounded-lg text-left transition-all ${
+                        useMongo ? 'border-green-500 bg-green-50' : 'border-gray-300 hover:border-green-300'
+                      } disabled:opacity-50 disabled:cursor-not-allowed`}
+                    >
+                      <div className="flex items-start">
+                        <div className="flex-1">
+                          <div className="font-medium text-sm">MongoDB</div>
+                          <div className="text-xs text-gray-600 mt-1">
+                            Para quem precisa da sessão num banco de dados.
+                          </div>
+                        </div>
+                        {useMongo && <div className="text-green-500">✓</div>}
+                      </div>
+                    </button>
+                  </div>
+                  {useMongo && (
+                    <div className="mt-3 space-y-3">
+                      <div className="grid grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setForm({ ...form, autoCreateMongo: true })}
+                          disabled={isCreating}
+                          className={`p-2 border-2 rounded-md text-xs font-medium transition-all ${
+                            form.autoCreateMongo ? 'border-blue-500 bg-blue-50' : 'border-gray-300 hover:border-blue-300'
+                          }`}
+                        >
+                          Criar banco automaticamente
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setForm({ ...form, autoCreateMongo: false })}
+                          disabled={isCreating}
+                          className={`p-2 border-2 rounded-md text-xs font-medium transition-all ${
+                            !form.autoCreateMongo ? 'border-blue-500 bg-blue-50' : 'border-gray-300 hover:border-blue-300'
+                          }`}
+                        >
+                          Já tenho uma URI
+                        </button>
+                      </div>
+                      {form.autoCreateMongo ? (
+                        <p className="text-xs text-gray-600 bg-blue-50 border border-blue-200 rounded-md p-2">
+                          Criamos um MongoDB só para o seu bot e ligamos ao container. Ele conta como 1 database do seu plano.
+                        </p>
+                      ) : (
+                        <div>
+                          <input
+                            type="password"
+                            value={form.mongoUri || ''}
+                            onChange={(e) => setForm({ ...form, mongoUri: e.target.value })}
+                            disabled={isCreating}
+                            autoComplete="off"
+                            className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:bg-gray-100"
+                            placeholder="mongodb+srv://usuario:senha@cluster.mongodb.net"
+                          />
+                          {form.mongoUri && !uriOk && (
+                            <p className="mt-1 text-xs text-red-600">
+                              ⚠ A URI deve começar por mongodb:// ou mongodb+srv:// e não ter espaços.
+                            </p>
+                          )}
+                          <p className="mt-1 text-xs text-gray-500">
+                            Pode usar o MongoDB Atlas (plano gratuito). A URI fica guardada como variável de ambiente.
+                          </p>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
               <p className="mt-2 text-xs text-gray-500">
                 ✨ Bots vêm prontos com comandos básicos (!ping, !menu, !info)
               </p>
@@ -328,9 +428,9 @@ const CreateContainerModal = ({
             <button
               type="button"
               onClick={onSubmit}
-              disabled={isCreating || (needsToken && !hasToken)}
+              disabled={isCreating || (needsToken && !hasToken) || sessionInvalid}
               className={`px-4 py-2 text-white text-sm font-medium rounded-md flex items-center ${
-                isCreating || (needsToken && !hasToken)
+                isCreating || (needsToken && !hasToken) || sessionInvalid
                   ? 'bg-gray-400 cursor-not-allowed'
                   : 'bg-gradient-to-r from-blue-600 to-blue-700 hover:from-blue-700 hover:to-blue-800'
               }`}

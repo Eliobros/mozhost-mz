@@ -133,7 +133,17 @@ useEffect(() => {
     setIsCreating(true); // ← ATIVA LOADING
 
     try {
-      await createContainer(createForm);
+      // Campos de sessão só valem para o bot Baileys.
+      const { sessionStorage: sessionMode, mongoUri, autoCreateMongo, ...baseForm } = createForm;
+      const payload = { ...baseForm };
+      if (createForm.template === 'bot-baileys') {
+        payload.sessionStorage = sessionMode === 'mongodb' ? 'mongodb' : 'files';
+        if (sessionMode === 'mongodb') {
+          if (autoCreateMongo) payload.autoCreateMongo = true;
+          else payload.mongoUri = (mongoUri || '').trim();
+        }
+      }
+      await createContainer(payload);
       setShowCreateModal(false);
       setCreateForm({ name: '', type: 'api', projectType: 'api', template: 'api', environment: {} });
       await loadContainers();

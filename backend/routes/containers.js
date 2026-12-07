@@ -4,6 +4,7 @@ const { body, validationResult } = require('express-validator');
 const authMiddleware = require('../middleware/auth');
 const database = require('../models/database');
 const dockerManager = require('../utils/docker-manager');
+const databaseManager = require('../utils/docker-database-manager');
 const subscriptionService = require('../services/subscriptionService');
 
 // ✨ NOVO: Importar NotificationManager
@@ -163,7 +164,22 @@ router.post('/', [
   body('environment')
     .optional()
     .isObject()
-    .withMessage('Environment must be an object')
+    .withMessage('Environment must be an object'),
+  // Sessão do bot Baileys: arquivos locais (padrão) ou MongoDB (URI própria ou banco automático)
+  body('sessionStorage')
+    .optional()
+    .isIn(['files', 'mongodb'])
+    .withMessage('sessionStorage must be files or mongodb'),
+  body('mongoUri')
+    .optional({ values: 'falsy' })
+    .isString()
+    .isLength({ max: 2048 })
+    .matches(/^mongodb(\+srv)?:\/\/\S+$/)
+    .withMessage('mongoUri must start with mongodb:// or mongodb+srv:// and contain no spaces'),
+  body('autoCreateMongo')
+    .optional()
+    .isBoolean()
+    .withMessage('autoCreateMongo must be a boolean')
 ], async (req, res) => {
   try {
     const errors = validationResult(req);
@@ -174,8 +190,15 @@ router.post('/', [
       });
     }
 
-    const { name, type, environment, template } = req.body;
+    const { name, type, environment, template, sessionStorage, mongoUri } = req.body;
+    const autoCreateMongo = req.body.autoCreateMongo === true || req.body.autoCreateMongo === 'true';
     const templateType = template || (type === 'nodejs' ? 'api' : type);
+    const isBaileys = templateType === 'bot-baileys';
+    const useMongo = isBaileys && sessionStorage === 'mongodb';
+    if (useMongo && !!mongoUri === autoCreateMongo) {
+      const msg = 'Para usar MongoDB, informe a URI do banco ou escolha criar o banco automaticamente (apenas uma das duas).';
+      return res.status(400).json({ error: msg, message: msg });
+    }
 
     const userContainers = await database.query(
       'SELECT COUNT(*) as count FROM containers WHERE user_id = ?',
@@ -222,11 +245,63 @@ router.post('/', [
 
     // A criação agora é limitada pelo plano (max_containers), não por coins.
     // Coins continuam sendo usados para extras (databases, upgrade de storage).
-    const containerData = await dockerManager.createUserContainer(req.user.userId, {
-  name,
-  type: templateType, // Usar o template selecionado
-  environment: environment || {}
-});
+    // Bot Baileys: define onde a sessão do WhatsApp é guardada.
+    // - arquivos (padrão): pasta persistente montada em /app/session
+    // - mongodb: URI informada pelo usuário ou banco criado automaticamente
+    const sessionEnv = {};
+    let autoDb = null;
+    if (isBaileys) {
+      sessionEnv.SESSION_DIR = '/app/session';
+      if (useMongo && autoCreateMongo) {
+        // O banco automático conta na cota de databases do plano.
+        const quota = await databaseManager.checkDatabaseQuota(req.user.userId);
+        if (!quota.allowed) {
+          const msg = `O seu plano ${quota.plan} permite no máximo ${quota.limit} database(s) e você já tem ${quota.used}. Use "Arquivo local" ou informe a URI de um MongoDB externo.`;
+          return res.status(403).json({ error: msg, message: msg, limit: quota.limit, used: quota.used });
+        }
+        autoDb = await databaseManager.createDatabase(req.user.userId, {
+          name: `${name}-sessao`.slice(0, 100),
+          type: 'mongodb'
+        });
+        // Hostname interno do container do banco (rede Docker), não o IP público.
+        sessionEnv.MONGO_URI = autoDb.internal_connection_string;
+        sessionEnv.DB_NAME = autoDb.database_name;
+      } else if (useMongo) {
+        sessionEnv.MONGO_URI = mongoUri;
+        sessionEnv.DB_NAME = 'mozhost_bot';
+      }
+    }
+    const finalEnvironment = { ...(environment || {}), ...sessionEnv };
+    let containerData;
+    try {
+      containerData = await dockerManager.createUserContainer(req.user.userId, {
+        name,
+        type: templateType, // Usar o template selecionado
+        environment: finalEnvironment
+      });
+      if (isBaileys) {
+        // Guarda no banco para o editor de variáveis e as recriações manterem estes valores.
+        await database.query('UPDATE containers SET environment = ? WHERE id = ?', [
+          JSON.stringify(finalEnvironment), containerData.id
+        ]);
+      }
+      if (autoDb) {
+        await databaseManager.linkToContainer(autoDb.id, containerData.id);
+        // Liga o container à rede privada do banco (sem isto o hostname interno não resolve).
+        await dockerManager.docker
+          .getNetwork(databaseManager.getNetworkName(autoDb.id))
+          .connect({ Container: containerData.dockerId });
+      }
+    } catch (createError) {
+      // Desfaz o que foi criado para não deixar banco ou container órfãos.
+      if (containerData?.id) {
+        try { await dockerManager.deleteContainer(containerData.id); } catch (_e) {}
+      }
+      if (autoDb) {
+        try { await databaseManager.deleteDatabase(autoDb.id); } catch (_e) {}
+      }
+      throw createError;
+    }
 
     const subscription = await subscriptionService.getSubscriptionStatus(containerData.id);
 
@@ -241,6 +316,10 @@ router.post('/', [
         domain: containerData.domain,
         dockerId: containerData.dockerId
       },
+      session: isBaileys ? {
+        storage: useMongo ? 'mongodb' : 'files',
+        database: autoDb ? { id: autoDb.id, name: autoDb.name } : null
+      } : undefined,
       subscription: {
         scope: 'account',
         expiresAt: subscription.expiresAt,

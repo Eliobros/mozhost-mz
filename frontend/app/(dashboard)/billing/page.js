@@ -11,7 +11,8 @@ import {
 
 const API = 'https://api.mozhost.shop';
 
-import PaymentModal from '@/components/ContainersPage/PaymentModal';
+// Preço cobrado por método (M-Pesa absorve a taxa; e-Mola e cartão repassam a taxa do processador).
+const priceFor = (plan, method) => plan?.price_by_method?.[method] ?? plan?.price_mt;
 
 const hdrs = () => {
   const token = typeof window !== 'undefined' ? localStorage.getItem('mozhost_token') : '';
@@ -37,7 +38,7 @@ function Toast({ message, type = 'success', onClose }) {
 }
 
 // ===== Plan Card =====
-function PlanCard({ plan, current, onSelect, isCurrentPlan }) {
+function PlanCard({ plan, current, onSelect, isCurrentPlan, renewable }) {
   const planIcons = { starter: Zap, basic: Star, pro: Rocket, business: Crown };
   const planColors = {
     starter: { bg: 'from-blue-500 to-cyan-500', border: 'border-blue-200', badge: 'bg-blue-100 text-blue-700' },
@@ -72,7 +73,9 @@ function PlanCard({ plan, current, onSelect, isCurrentPlan }) {
           <span className="text-3xl font-bold text-gray-900">{plan.price_mt}</span>
           <span className="text-gray-500 text-sm ml-1">MT/mês</span>
         </div>
-        <p className="text-xs text-gray-400 mt-0.5">≈ R$ {plan.price_brl}/mês</p>
+        {priceFor(plan, 'emola') !== plan.price_mt && (
+          <p className="text-xs text-gray-400 mt-0.5">e-Mola / cartão: {priceFor(plan, 'emola')} MT/mês</p>
+        )}
       </div>
 
       <ul className="space-y-2.5 mb-6">
@@ -86,16 +89,20 @@ function PlanCard({ plan, current, onSelect, isCurrentPlan }) {
 
       <button
         onClick={() => onSelect(plan)}
-        disabled={isCurrentPlan}
+        disabled={isCurrentPlan && !renewable}
         className={`w-full py-3 rounded-xl font-semibold text-sm transition-all flex items-center justify-center gap-2 ${
-          isCurrentPlan
+          isCurrentPlan && renewable
+            ? 'bg-gradient-to-r from-amber-500 to-orange-500 text-white hover:from-amber-600 hover:to-orange-600 shadow-md'
+            : isCurrentPlan
             ? 'bg-green-50 text-green-600 border border-green-200 cursor-default'
             : plan.popular
             ? 'bg-gradient-to-r from-blue-600 to-blue-700 text-white hover:from-blue-700 hover:to-blue-800 shadow-md'
             : 'bg-gray-900 text-white hover:bg-gray-800'
         }`}
       >
-        {isCurrentPlan ? (
+        {isCurrentPlan && renewable ? (
+          <><RefreshCcw className="w-4 h-4" /> Renovar Plano</>
+        ) : isCurrentPlan ? (
           <><CheckCircle2 className="w-4 h-4" /> Plano Atual</>
         ) : (
           <><ArrowRight className="w-4 h-4" /> Assinar Agora</>
@@ -119,8 +126,6 @@ function BillingContent() {
   const [paymentMethod, setPaymentMethod] = useState('mpesa');
   const [phone, setPhone] = useState('');
   const [phoneError, setPhoneError] = useState('');
-  // Modal genérico de pagamento (cartão etc.) em modo billing
-  const [cardPayPlan, setCardPayPlan] = useState(null);
   const [paying, setPaying] = useState(false);
   const [paymentResult, setPaymentResult] = useState(null);
   const [pollingId, setPollingId] = useState(null);
@@ -157,6 +162,17 @@ function BillingContent() {
   }, [showToast]);
 
   useEffect(() => { loadData(); }, [loadData]);
+
+  // Retorno do checkout do cartão: o plano só é ativado pelo servidor (webhook/consulta),
+  // então aqui apenas verificamos o estado do pagamento.
+  useEffect(() => {
+    if (searchParams.get('status') !== 'return') return;
+    const billingId = parseInt(searchParams.get('billing_id'), 10);
+    if (!billingId) return;
+    showToast('A verificar o seu pagamento...', 'info');
+    startPolling(billingId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchParams]);
 
   // Check URL params for payment return
   useEffect(() => {
@@ -198,7 +214,7 @@ function BillingContent() {
 
   // Auto-detect method from phone
   useEffect(() => {
-    if (phone.length >= 2) {
+    if (phone.length >= 2 && paymentMethod !== 'visa_mastercard') {
       const prefix = phone.substring(0, 2);
       if (['84', '85'].includes(prefix)) setPaymentMethod('mpesa');
       else if (['86', '87'].includes(prefix)) setPaymentMethod('emola');
@@ -238,9 +254,10 @@ function BillingContent() {
       if (res.ok && data.success) {
         setPaymentResult(data);
 
-        // Se MercadoPago, redirecionar
+        // Cartão: vai para o checkout seguro; ao voltar, a página verifica o estado.
         if (data.payment_url) {
-          window.open(data.payment_url, '_blank');
+          window.location.assign(data.payment_url);
+          return;
         }
 
         // Iniciar polling de status
@@ -263,7 +280,7 @@ function BillingContent() {
         const res = await fetch(`${API}/api/billing/${billingId}/status`, { headers: hdrs() });
         if (res.ok) {
           const data = await res.json();
-          if (data.billing?.status === 'active') {
+          if (['active', 'scheduled'].includes(data.billing?.status)) {
             clearInterval(interval);
             setPollingId(null);
             showToast('🎉 Pagamento confirmado! Plano ativado!');
@@ -274,7 +291,7 @@ function BillingContent() {
           } else if (data.billing?.status === 'failed') {
             clearInterval(interval);
             setPollingId(null);
-            showToast('Pagamento falhou. Tente novamente.', 'error');
+            showToast(data.error || 'Pagamento falhou. Tente novamente.', 'error');
           }
         }
       } catch {}
@@ -326,6 +343,8 @@ function BillingContent() {
     pending: { text: 'Pendente', cls: 'bg-yellow-100 text-yellow-700', icon: Clock },
     processing: { text: 'Processando', cls: 'bg-blue-100 text-blue-700', icon: RefreshCw },
     active: { text: 'Ativo', cls: 'bg-green-100 text-green-700', icon: CheckCircle2 },
+    scheduled: { text: 'Agendado', cls: 'bg-blue-100 text-blue-700', icon: Clock },
+    activating: { text: 'Ativando', cls: 'bg-blue-100 text-blue-700', icon: RefreshCw },
     expired: { text: 'Expirado', cls: 'bg-gray-100 text-gray-700', icon: Clock },
     failed: { text: 'Falhou', cls: 'bg-red-100 text-red-700', icon: XCircle },
     cancelled: { text: 'Cancelado', cls: 'bg-gray-100 text-gray-500', icon: XCircle }
@@ -349,6 +368,10 @@ function BillingContent() {
   // de renovação leva direto pro checkout do plano atual.
   const subscriptionExpired = !!currentPlan?.suspended ||
     (!!activeSubscription && new Date(activeSubscription.expires_at) <= new Date());
+  const daysLeft = activeSubscription
+    ? Math.ceil((new Date(activeSubscription.expires_at) - new Date()) / (1000 * 60 * 60 * 24))
+    : null;
+  const expiringSoon = daysLeft !== null && daysLeft <= 5;
   const renewPlanId = activeSubscription?.plan_id || currentPlan?.plan || 'basic';
   const renewPlan = plans.find(p => p.id === renewPlanId);
 
@@ -455,7 +478,7 @@ function BillingContent() {
         {/* Plans Grid */}
         <div className="mb-8">
           <h2 className="text-xl font-bold text-gray-900 mb-1">Escolha seu plano</h2>
-          <p className="text-sm text-gray-500 mb-6">Pague com M-Pesa, e-Mola ou MercadoPago</p>
+          <p className="text-sm text-gray-500 mb-6">Pague com M-Pesa, e-Mola ou cartão (Visa/Mastercard)</p>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-5">
             {plans.map(plan => (
@@ -464,6 +487,7 @@ function BillingContent() {
                 plan={plan}
                 current={currentPlan}
                 isCurrentPlan={currentPlan?.plan === plan.id && !!activeSubscription && !subscriptionExpired}
+                renewable={expiringSoon}
                 onSelect={setSelectedPlan}
               />
             ))}
@@ -516,7 +540,7 @@ function BillingContent() {
                         </div>
                         <div className="flex items-center gap-3 flex-shrink-0">
                           <span className="font-bold text-gray-900 text-sm">
-                            {b.currency === 'BRL' ? 'R$' : 'MT'} {parseFloat(b.amount).toFixed(0)}
+                            MT {parseFloat(b.amount).toFixed(0)}
                           </span>
                           <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${st.cls}`}>
                             {st.text}
@@ -567,8 +591,10 @@ function BillingContent() {
                       <p className="text-xs text-gray-500 mt-0.5">Mensal • Renova a cada 30 dias</p>
                     </div>
                     <div className="text-right">
-                      <p className="text-2xl font-bold text-gray-900">{selectedPlan.price_mt} MT</p>
-                      <p className="text-xs text-gray-400">≈ R$ {selectedPlan.price_brl}</p>
+                      <p className="text-2xl font-bold text-gray-900">{priceFor(selectedPlan, paymentMethod)} MT</p>
+                      {priceFor(selectedPlan, paymentMethod) !== selectedPlan.price_mt && (
+                        <p className="text-xs text-gray-400">inclui taxa do processador</p>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -580,7 +606,7 @@ function BillingContent() {
                     {[
                       { id: 'mpesa', name: 'M-Pesa', desc: '84/85', color: 'green' },
                       { id: 'emola', name: 'e-Mola', desc: '86/87', color: 'blue' },
-                      { id: 'card', name: 'Cartão', desc: 'Visa/Master', color: 'cyan' }
+                      { id: 'visa_mastercard', name: 'Cartão', desc: 'Visa/Master', color: 'cyan' }
                     ].map(m => (
                       <button key={m.id} onClick={() => setPaymentMethod(m.id)}
                         className={`flex flex-col items-center py-3 px-2 rounded-xl border-2 transition-all text-center ${
@@ -625,11 +651,11 @@ function BillingContent() {
                   </div>
                 )}
 
-                {paymentMethod === 'card' && (
+                {paymentMethod === 'visa_mastercard' && (
                   <div className="bg-blue-50 border border-blue-200 rounded-xl p-3 mb-5">
                     <p className="text-xs text-blue-700 flex items-start gap-2">
                       <Info className="w-4 h-4 flex-shrink-0 mt-0.5" />
-                      <span>Ao confirmar, abre o checkout seguro para pagar com cartão de crédito/débito (Visa/Mastercard).</span>
+                      <span>Ao confirmar, será redirecionado para o checkout seguro para pagar com cartão Visa/Mastercard. No extrato do cartão a cobrança aparece como <strong>EASYHOST</strong> (processadora de pagamentos).</span>
                     </p>
                   </div>
                 )}
@@ -639,20 +665,12 @@ function BillingContent() {
                   <div className="flex items-start gap-2">
                     <Shield className="w-4 h-4 text-gray-500 flex-shrink-0 mt-0.5" />
                     <p className="text-xs text-gray-600">
-                      Pagamento seguro processado pela Alauda API. Seus dados não são armazenados.
+                      Pagamento seguro. Os dados do seu cartão nunca passam pelos servidores da MozHost.
                     </p>
                   </div>
                 </div>
 
                 {/* Submit */}
-                {paymentMethod === 'card' ? (
-                  <button
-                    onClick={() => setCardPayPlan(selectedPlan)}
-                    className="w-full bg-gradient-to-r from-cyan-600 to-blue-600 text-white py-4 rounded-xl font-bold text-base hover:from-cyan-700 hover:to-blue-700 transition-all flex items-center justify-center gap-2 shadow-lg"
-                  >
-                    <><CreditCard className="w-5 h-5" /> Continuar com Cartão — {selectedPlan.price_mt} MT</>
-                  </button>
-                ) : (
                 <button
                   onClick={handleSubscribe}
                   disabled={paying || ((paymentMethod === 'mpesa' || paymentMethod === 'emola') && (phone.length !== 9 || !!phoneError))}
@@ -660,31 +678,15 @@ function BillingContent() {
                 >
                   {paying ? (
                     <><Loader2 className="w-5 h-5 animate-spin" /> Processando...</>
+                  ) : paymentMethod === 'visa_mastercard' ? (
+                    <><CreditCard className="w-5 h-5" /> Continuar com Cartão — {priceFor(selectedPlan, paymentMethod)} MT</>
                   ) : (
-                    <><CreditCard className="w-5 h-5" /> Pagar {selectedPlan.price_mt} MT</>
+                    <><CreditCard className="w-5 h-5" /> Pagar {priceFor(selectedPlan, paymentMethod)} MT</>
                   )}
                 </button>
-                )}
               </div>
             </div>
           </div>
-        )}
-
-        {/* ======= MODAL DE PAGAMENTO GENÉRICO (cartão → checkout ZumboPay, modo billing) ======= */}
-        {cardPayPlan && (
-          <PaymentModal
-            amount={cardPayPlan.price_mt}
-            description={`Plano ${cardPayPlan.name} — mensal`}
-            planId={cardPayPlan.id}
-            planName={cardPayPlan.name}
-            onClose={() => setCardPayPlan(null)}
-            onSuccess={() => {
-              setCardPayPlan(null);
-              setSelectedPlan(null);
-              showToast('🎉 Pagamento confirmado! Plano ativado!');
-              loadData();
-            }}
-          />
         )}
 
         {/* ======= PAYMENT RESULT MODAL ======= */}
@@ -725,7 +727,7 @@ function BillingContent() {
                 <div className="flex justify-between text-sm">
                   <span className="text-gray-500">Valor</span>
                   <span className="font-bold text-gray-900">
-                    {paymentResult.currency === 'BRL' ? 'R$' : 'MT'} {parseFloat(paymentResult.amount).toFixed(0)}
+                    MT {parseFloat(paymentResult.amount).toFixed(0)}
                   </span>
                 </div>
               </div>
@@ -745,14 +747,6 @@ function BillingContent() {
                     ))}
                   </ol>
                 </div>
-              )}
-
-              {/* MercadoPago link */}
-              {paymentResult.payment_url && (
-                <a href={paymentResult.payment_url} target="_blank" rel="noopener noreferrer"
-                  className="w-full mb-4 inline-flex items-center justify-center gap-2 px-4 py-3 bg-cyan-600 text-white rounded-xl hover:bg-cyan-700 text-sm font-medium">
-                  <ExternalLink className="w-4 h-4" /> Abrir MercadoPago
-                </a>
               )}
 
               {pollingId && (

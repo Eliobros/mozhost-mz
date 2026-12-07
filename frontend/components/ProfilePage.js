@@ -78,17 +78,19 @@ const ProfilePage = () => {
   const loadUserData = async () => {
     try {
       const token = localStorage.getItem('mozhost_token');
-      const response = await fetch('https://api.mozhost.shop/api/auth/me', {
+      // /api/auth/verify devolve o usuário em camelCase (createdAt, freeTrialEnds...).
+      const response = await fetch('https://api.mozhost.shop/api/auth/verify', {
         headers: { 'Authorization': `Bearer ${token}` }
       });
 
       if (response.ok) {
         const data = await response.json();
-        setUser(data.user);
+        const u = { ...data.user, created_at: data.user.createdAt };
+        setUser(u);
         setFormData(prev => ({
           ...prev,
-          username: data.user.username,
-          email: data.user.email
+          username: u.username || '',
+          email: u.email || ''
         }));
       }
     } catch (error) {
@@ -109,11 +111,25 @@ const ProfilePage = () => {
         const data = await response.json();
         const containers = data.containers;
 
+        // storage_used_mb na lista pode estar desatualizado (0). O endpoint /storage
+        // recalcula o uso real da pasta de cada container e atualiza o banco.
+        const usedList = await Promise.all(containers.map(async (c) => {
+          try {
+            const r = await fetch(`https://api.mozhost.shop/api/files/${c.id}/storage`, {
+              headers: { 'Authorization': `Bearer ${token}` }
+            });
+            if (!r.ok) return c.storage_used_mb || 0;
+            const st = await r.json();
+            return st.usedMB || 0;
+          } catch {
+            return c.storage_used_mb || 0;
+          }
+        }));
         setStats({
           totalContainers: containers.length,
           runningContainers: containers.filter(c => c.status === 'running').length,
           totalUptime: calculateTotalUptime(containers),
-          totalStorage: containers.reduce((sum, c) => sum + (c.storage_used_mb || 0), 0),
+          totalStorage: usedList.reduce((sum, v) => sum + v, 0),
           averageCpu: Math.random() * 60 + 20,
           averageMemory: Math.random() * 70 + 10
         });
@@ -342,7 +358,7 @@ const ProfilePage = () => {
                     <label className="block text-sm font-medium text-gray-700 mb-2">Membro desde</label>
                     <div className="flex items-center text-gray-900">
                       <Calendar className="w-4 h-4 mr-2" />
-                      {new Date(user?.created_at).toLocaleDateString('pt-BR')}
+                      {user?.created_at ? new Date(user.created_at).toLocaleDateString('pt-BR') : '—'}
                     </div>
                   </div>
                 </div>

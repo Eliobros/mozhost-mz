@@ -326,7 +326,7 @@ CMD ["python", "main.py"]
   async createNodePythonContainer(userId, containerId, containerPath, port, name, type, domain, environment) {
     const imageConfig = this.getImageConfig(type);
     const workingDir = '/app';
-    const volumeMount = [`${containerPath}:/app/code:rw`];
+    const volumeMount = this.getBinds(containerId, containerPath, type);
 
     const containerConfig = {
       Image: imageConfig.image,
@@ -405,7 +405,7 @@ async createNodePythonContainer(userId, containerId, containerPath, port, name, 
     }
 
   const workingDir = '/app';
-  const volumeMount = [`${containerPath}:/app/code:rw`];
+  const volumeMount = this.getBinds(containerId, containerPath, type);
 
   const containerConfig = {
     Image: imageConfig.image,
@@ -670,7 +670,7 @@ server {
         CpuQuota: parseFloat(process.env.MAX_CPU_PER_CONTAINER || '0.5') * 100000,
         CpuPeriod: 100000,
         RestartPolicy: { Name: 'unless-stopped' },
-        Binds: [`${containerPath}:/app/code:rw`],
+        Binds: this.getBinds(containerId, containerPath, c.type),
         NetworkMode: 'mozhost_isolated'
       },
       Env: [
@@ -727,6 +727,7 @@ server {
       'UPDATE containers SET docker_container_id = ?, port = ? WHERE id = ?',
       [newContainer.id, port, containerId]
     );
+    await this.attachLinkedDatabaseNetworks(containerId, newContainer.id);
 
     if (wasRunning) {
       try {
@@ -884,7 +885,7 @@ server {
           CpuQuota: parseFloat(process.env.MAX_CPU_PER_CONTAINER || '0.5') * 100000,
           CpuPeriod: 100000,
           RestartPolicy: { Name: 'unless-stopped' },
-          Binds: [`${containerPath}:/app/code:rw`],
+          Binds: this.getBinds(containerId, containerPath, c.type),
           NetworkMode: 'mozhost_isolated'
         },
         Env: [
@@ -905,6 +906,7 @@ server {
       [container.id, port, wasRunning ? 'running' : 'stopped', containerId]
     );
 
+    await this.attachLinkedDatabaseNetworks(containerId, container.id);
     if (wasRunning) {
       try {
         await container.start();
@@ -930,6 +932,44 @@ server {
     };
   }
 
+  // Pasta de sessão persistente do bot Baileys. Fica fora de /app/code porque o
+  // deploy (GitHub/ZIP) limpa o código; só é apagada quando o container é excluído.
+  getSessionPath(containerId) {
+    return path.join(this.userDataPath, 'sessions', containerId);
+  }
+  // Volumes do container: código + (bots Baileys) pasta de sessão em /app/session.
+  getBinds(containerId, containerPath, type) {
+    const binds = [`${containerPath}:/app/code:rw`];
+    if (type === 'bot-baileys') {
+      const sessionPath = this.getSessionPath(containerId);
+      fs.ensureDirSync(sessionPath);
+      binds.push(`${sessionPath}:/app/session:rw`);
+    }
+    return binds;
+  }
+  // Liga o container às redes privadas dos databases vinculados a ele, para
+  // acessá-los pelo hostname interno (mozhost_db_<id>) em vez do IP público.
+  // Conectar uma rede é perdido quando o container é recriado, por isso é
+  // chamado após criar e antes de iniciar.
+  async attachLinkedDatabaseNetworks(containerId, dockerContainerId) {
+    try {
+      const links = await database.query(
+        'SELECT d.id FROM database_container_links l JOIN `databases` d ON d.id = l.database_id WHERE l.container_id = ?',
+        [containerId]
+      );
+      for (const { id } of links) {
+        try {
+          await this.docker.getNetwork(`mozhost_dbnet_${id}`).connect({ Container: dockerContainerId });
+        } catch (e) {
+          if (!/already exists|already connected|No such network|not found/i.test(e.message)) {
+            console.warn(`⚠ Não consegui ligar o container à rede do database ${id}: ${e.message}`);
+          }
+        }
+      }
+    } catch (e) {
+      console.warn('⚠ Falha ao ligar redes de databases:', e.message);
+    }
+  }
   async _setStatus(containerId, status) {
     try {
       await database.query(
@@ -959,6 +999,7 @@ server {
         await this.composeManager.startCompose(containerPath);
       } else {
         const container = this.docker.getContainer(docker_container_id);
+        await this.attachLinkedDatabaseNetworks(containerId, docker_container_id);
         await container.start();
       }
 
@@ -1065,6 +1106,7 @@ server {
       const containerPath = path.join(this.containersPath, containerId);
 
       try {
+        await fs.remove(this.getSessionPath(containerId)).catch(() => {});
         await fs.remove(containerPath);
         console.log(`✅ Container ${containerId} deletado`);
       } catch (error) {

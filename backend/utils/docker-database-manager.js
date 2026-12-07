@@ -138,6 +138,9 @@ console.log('📁 dbPath:', dbPath);
 
         // Connection string como bônus
         connection_string: connectionString,
+        // Acesso interno (de containers ligados à rede do database): sem passar pelo IP público
+        internal_host: this.getContainerName(databaseId),
+        internal_connection_string: this.buildInternalConnectionString(type, credentials, databaseId),
 
         cost: 5 // coins/dia
       };
@@ -167,8 +170,43 @@ console.log('📁 dbPath:', dbPath);
   /**
    * Gerar credenciais (permite customização parcial)
    */
+  getNetworkName(databaseId) {
+    return `mozhost_dbnet_${databaseId}`;
+  }
+  getContainerName(databaseId) {
+    return `mozhost_db_${databaseId}`;
+  }
+  /**
+   * Connection string para uso DENTRO da rede Docker do database: usa o hostname
+   * do container e a porta interna, sem depender do IP público nem de NAT/firewall.
+   */
+  buildInternalConnectionString(type, credentials, databaseId) {
+    const host = this.getContainerName(databaseId);
+    const u = encodeURIComponent(credentials.username);
+    const pw = encodeURIComponent(credentials.password);
+    const db = credentials.database;
+    const strings = {
+      mysql: `mysql://${u}:${pw}@${host}:3306/${db}`,
+      mariadb: `mysql://${u}:${pw}@${host}:3306/${db}`,
+      postgres: `postgres://${u}:${pw}@${host}:5432/${db}`,
+      mongodb: `mongodb://${u}:${pw}@${host}:27017/${db}?authSource=admin`,
+      redis: `redis://:${pw}@${host}:6379`
+    };
+    return strings[type];
+  }
+  /**
+   * Cota de databases do plano: igual ao número de containers do plano.
+   * Upgrade mantém o que existe e libera mais; downgrade mantém, mas bloqueia novos.
+   */
+  async checkDatabaseQuota(userId) {
+    const limits = await database.query('SELECT plan, max_containers FROM users WHERE id = ?', [userId]);
+    if (!limits.length) throw Object.assign(new Error('Usuário não encontrado'), { status: 404 });
+    const used = await database.query('SELECT COUNT(*) AS count FROM `databases` WHERE user_id = ?', [userId]);
+    const limit = limits[0].max_containers;
+    return { allowed: used[0].count < limit, used: used[0].count, limit, plan: limits[0].plan };
+  }
   generateCredentials(type, custom = {}) {
-  const randomStr = () => Math.random().toString(36).slice(2, 12);
+  const randomStr = () => require('crypto').randomBytes(8).toString('hex').slice(0, 10);
 
   return {
     database: custom.database_name || `db_${randomStr()}`,
@@ -258,6 +296,11 @@ ${config.volumes.map(v => `      - ${v}`).join('\n')}
 ${config.ports.map(p => `      - "${p}"`).join('\n')}
     mem_limit: 1g
     cpus: 0.5
+    networks:
+      - dbnet
+networks:
+  dbnet:
+    name: ${this.getNetworkName(databaseId)}
 `;
 
     await fs.writeFile(path.join(dbPath, 'docker-compose.yml'), composeContent);
@@ -294,7 +337,7 @@ USE ${credentials.database};
       mysql: `mysql://${username}:${password}@${dbHost}:${port}/${database}`,
       mariadb: `mysql://${username}:${password}@${dbHost}:${port}/${database}`,
       postgres: `postgres://${username}:${password}@${dbHost}:${port}/${database}`,
-      mongodb: `mongodb://${username}:${password}@${dbHost}:${port}/${database}`,
+      mongodb: `mongodb://${username}:${password}@${dbHost}:${port}/${database}?authSource=admin`,
       redis: `redis://:${password}@${dbHost}:${port}`
     };
 
@@ -494,6 +537,16 @@ USE ${credentials.database};
 
     const dbPath = dbInfo[0].docker_compose_path;
 
+    // Desligar containers de bots da rede do database, senão ela não é removida
+    try {
+      const net = this.docker.getNetwork(this.getNetworkName(databaseId));
+      const info = await net.inspect();
+      for (const id of Object.keys(info.Containers || {})) {
+        if (info.Containers[id].Name !== this.getContainerName(databaseId)) {
+          await net.disconnect({ Container: id, Force: true }).catch(() => {});
+        }
+      }
+    } catch (e) { /* rede inexistente (database antigo) */ }
     // Parar e remover containers
     try {
       await execAsync(`cd ${dbPath} && docker compose down -v`);
