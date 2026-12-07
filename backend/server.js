@@ -272,6 +272,8 @@ app.use('/api/qrcode', qrcodeRoutes);
 const registrarRoutes = require('./routes/registrar');
 app.use('/api/registrar', registrarRoutes);
 app.use('/api/billing', billingRoutes);
+// VPS (AWS Lightsail)
+app.use('/api/vps', require('./routes/vps'));
 const pushRoutes = require('./routes/push');
 app.use('/api/push', pushRoutes);
 const whatsappRoutes = require('./routes/whatsapp');
@@ -512,3 +514,11 @@ setInterval(() => {
 setInterval(() => {
   billingRoutes.reconcilePending();
 }, 2 * 60 * 1000);
+// Pagamentos de VPS: confirma os que ficaram pendentes e repete criações que falharam.
+const vpsPaymentService = require('./services/vpsPaymentService');
+setInterval(() => { vpsPaymentService.reconcilePending(); }, 2 * 60 * 1000);
+setInterval(() => { vpsPaymentService.processProvisionRetries(); }, 60 * 1000);
+// Vencimento, carência, avisos de exclusão e exclusão das VPS (de hora em hora).
+const vpsLifecycle = require('./services/vpsLifecycleService');
+setTimeout(() => { vpsLifecycle.runLifecycle(); }, 90 * 1000);
+setInterval(() => { vpsLifecycle.runLifecycle(); }, 60 * 60 * 1000);

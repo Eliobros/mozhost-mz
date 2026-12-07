@@ -373,6 +373,9 @@ router.post('/webhook/skywallet', async (req, res) => {
       // Não confiamos só no corpo do webhook: confirmamos o estado na API.
       const remote = await skywallet.getStatus(orderId);
       await applyRemoteStatus(billings[0], remote);
+    } else {
+      // Não é um plano de hospedagem: pode ser o pagamento de uma VPS.
+      await require('../services/vpsPaymentService').handleSkywalletWebhook(orderId);
     }
     // 200 também para pedidos desconhecidos/já tratados, para a SkyWallet não repetir.
     res.json({ ok: true });
@@ -420,6 +423,9 @@ router.post('/webhook/debitopay', async (req, res) => {
       // Não confiamos só no corpo do webhook: confirmamos o estado na API.
       const remote = await debito.getStatus(paymentId);
       await applyRemoteStatus(billings[0], remote);
+    } else {
+      // Não é um plano de hospedagem: pode ser o pagamento de uma VPS.
+      await require('../services/vpsPaymentService').handleDebitoWebhook(paymentId);
     }
     res.json({ ok: true });
   } catch (error) {
