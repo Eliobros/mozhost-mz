@@ -597,7 +597,8 @@ BOT_VERSION=1.0.0`,
             'pino': '^8.16.1',
             'qrcode-terminal': '^0.12.0',
             'qrcode': '^1.5.3',
-            'dotenv': '^16.0.0'
+            'dotenv': '^16.0.0',
+            'mongodb': '^6.12.0'
           }
         }, null, 2),
 
@@ -659,7 +660,8 @@ Dúvidas? Entre em contato pelo painel MozHost!
           'pino': '^8.16.1',
           'qrcode-terminal': '^0.12.0',
           'qrcode': '^1.5.3',
-          'dotenv': '^16.0.0'
+          'dotenv': '^16.0.0',
+          'mongodb': '^6.12.0'
         }
       },
       startCommand: 'npm start',
