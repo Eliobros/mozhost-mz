@@ -4,7 +4,9 @@
 // Variáveis de ambiente:
 //   DEBITOPAY_API_KEY         (Bearer sk_live_... / sk_sandbox_...)
 //   DEBITOPAY_MERCHANT_ID     (UUID do merchant)
-//   DEBITOPAY_WALLET_CODE     (código de 5 dígitos da carteira e-Mola)
+//   DEBITOPAY_WALLET_EMOLA    (código de 5 dígitos da carteira e-Mola)
+//   DEBITOPAY_WALLET_CARD     (código de 5 dígitos da carteira Visa/Mastercard)
+//   DEBITOPAY_WALLET_CODE     (opcional: usado se a carteira do método não estiver definida)
 //   DEBITOPAY_WEBHOOK_SECRET  (Settings → Webhooks)
 //   DEBITOPAY_API_BASE        (opcional)
 const axios = require('axios');
@@ -12,12 +14,18 @@ const crypto = require('crypto');
 
 const API_BASE = process.env.DEBITOPAY_API_BASE || 'https://gyqoaningqhurhvdugne.supabase.co/functions/v1';
 
-function config() {
+// Cada carteira da Debito Pay tem um método e uma moeda próprios, por isso
+// e-Mola e cartão usam códigos diferentes.
+const WALLET_ENV = { emola: 'DEBITOPAY_WALLET_EMOLA', card: 'DEBITOPAY_WALLET_CARD' };
+
+function config(method) {
   const apiKey = process.env.DEBITOPAY_API_KEY;
   const merchantId = process.env.DEBITOPAY_MERCHANT_ID;
-  const walletCode = process.env.DEBITOPAY_WALLET_CODE;
-  if (!apiKey || !merchantId || !walletCode) {
-    const err = new Error('Debito Pay não configurado (DEBITOPAY_API_KEY / MERCHANT_ID / WALLET_CODE)');
+  const walletCode = (method && process.env[WALLET_ENV[method]]) || process.env.DEBITOPAY_WALLET_CODE;
+  const needsWallet = !!method;
+  if (!apiKey || !merchantId || (needsWallet && !walletCode)) {
+    const wallet = method ? WALLET_ENV[method] : 'wallet';
+    const err = new Error(`Debito Pay não configurado (DEBITOPAY_API_KEY / MERCHANT_ID / ${wallet})`);
     err.code = 'DEBITOPAY_NOT_CONFIGURED';
     throw err;
   }
@@ -45,7 +53,7 @@ function normalizeEmolaPhone(input) {
  * pedido foi recusado e o pagamento NÃO começou; sem a flag, o resultado é incerto.
  */
 async function requestEmolaPayment({ phone, amount, orderId, customerEmail, customerName, customerIp, userAgent }) {
-  const { apiKey, merchantId, walletCode } = config();
+  const { apiKey, merchantId, walletCode } = config('emola');
   const headers = baseHeaders(apiKey);
   if (customerIp) headers['X-Customer-IP'] = String(customerIp).slice(0, 64);
   if (userAgent) headers['X-Customer-User-Agent'] = String(userAgent).slice(0, 255);
@@ -91,7 +99,7 @@ async function requestEmolaPayment({ phone, amount, orderId, customerEmail, cust
  * Mínimo documentado para cartão: 50 MZN.
  */
 async function requestCardPayment({ amount, orderId, customerEmail, customerName, returnUrl, customerIp, userAgent }) {
-  const { apiKey, merchantId, walletCode } = config();
+  const { apiKey, merchantId, walletCode } = config('card');
   const headers = baseHeaders(apiKey);
   if (customerIp) headers['X-Customer-IP'] = String(customerIp).slice(0, 64);
   if (userAgent) headers['X-Customer-User-Agent'] = String(userAgent).slice(0, 255);

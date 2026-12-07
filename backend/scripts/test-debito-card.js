@@ -1,6 +1,6 @@
 // Teste manual: cria uma cobrança Visa/Mastercard na Debito Pay e mostra a resposta.
 // Uso (na pasta backend):
-//   DEBITOPAY_API_KEY=sk_sandbox_xxx DEBITOPAY_MERCHANT_ID=... DEBITOPAY_WALLET_CODE=... \
+//   DEBITOPAY_API_KEY=sk_sandbox_xxx DEBITOPAY_MERCHANT_ID=... DEBITOPAY_WALLET_CARD=... \
 //     node scripts/test-debito-card.js [valor]
 // Ou coloque as variáveis no .env e rode: node scripts/test-debito-card.js
 // Valor mínimo do cartão: 50 MZN. Com uma chave sk_live_ a cobrança é REAL.
@@ -8,11 +8,12 @@ require('dotenv').config();
 const axios = require('axios');
 
 const API_BASE = process.env.DEBITOPAY_API_BASE || 'https://gyqoaningqhurhvdugne.supabase.co/functions/v1';
-const { DEBITOPAY_API_KEY: apiKey, DEBITOPAY_MERCHANT_ID: merchantId, DEBITOPAY_WALLET_CODE: walletCode } = process.env;
+const { DEBITOPAY_API_KEY: apiKey, DEBITOPAY_MERCHANT_ID: merchantId } = process.env;
+const walletCode = process.env.DEBITOPAY_WALLET_CARD || process.env.DEBITOPAY_WALLET_CODE;
 const amount = Number(process.argv[2] || 50);
 
 if (!apiKey || !merchantId || !walletCode) {
-  console.error('Faltam DEBITOPAY_API_KEY, DEBITOPAY_MERCHANT_ID ou DEBITOPAY_WALLET_CODE.');
+  console.error('Faltam DEBITOPAY_API_KEY, DEBITOPAY_MERCHANT_ID ou DEBITOPAY_WALLET_CARD.');
   process.exit(1);
 }
 console.log(`Modo da chave: ${apiKey.startsWith('sk_live_') ? 'LIVE (cobrança real)' : 'sandbox/teste'} | valor: ${amount} MZN`);
