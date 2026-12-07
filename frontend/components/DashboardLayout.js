@@ -22,7 +22,8 @@ import {
   Search,
   Database,
   Link2,
-  Zap
+  Zap,
+  Cloud
 } from 'lucide-react';
 import NotificationsSystem from './NotificationsSystem';
 import MozhostChat from './MozhostChat';
@@ -82,6 +83,7 @@ const DashboardLayout = ({ children, currentPage = 'dashboard' }) => {
     { name: 'Dashboard',     href: '/dashboard',  icon: Home,          current: currentPage === 'dashboard' },
     { name: 'Containers',    href: '/containers', icon: Server,        current: currentPage === 'containers' },
     { name: 'Database',      href: '/database',   icon: Database,      current: currentPage === 'database' },
+    { name: 'VPS',           href: '/vps',        icon: Cloud,         current: currentPage === 'vps' },
     { name: 'Editor',        href: '/files',      icon: FileText,      current: currentPage === 'files' },
     // { name: 'Terminal',   href: '/terminal',   icon: Terminal,      current: currentPage === 'terminal' },
     // { name: 'Monitoramento', href: '/monitoring', icon: Activity,   current: currentPage === 'monitoring' },
