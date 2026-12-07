@@ -386,12 +386,24 @@ router.post('/webhook/skywallet', async (req, res) => {
 // ===== POST /api/billing/webhook/debitopay (e-Mola e cartão) =====
 router.post('/webhook/debitopay', async (req, res) => {
   try {
+    console.log(`📥 Webhook Debito Pay recebido (evento: ${req.body?.event || 'desconhecido'})`);
     if (!process.env.DEBITOPAY_WEBHOOK_SECRET) {
       console.error('❌ DEBITOPAY_WEBHOOK_SECRET não configurado; webhook ignorado.');
       return res.status(503).json({ error: 'Webhook não configurado' });
     }
     if (!debito.verifyWebhookSignature(req.rawBody, req.get('x-webhook-signature'))) {
-      console.warn('⚠ Webhook Debito Pay com assinatura inválida');
+      // Diagnóstico sem segredos: ajuda a ver se o problema é o formato da assinatura,
+      // o content-type (rawBody só existe com JSON) ou o segredo configurado.
+      const sig = req.get('x-webhook-signature') || '';
+      console.warn('⚠ Webhook Debito Pay com assinatura inválida', {
+        contentType: req.get('content-type') || null,
+        hasRawBody: !!req.rawBody,
+        rawBodyLength: req.rawBody ? req.rawBody.length : 0,
+        signatureHeaderPresent: !!sig,
+        signatureLength: sig.length,
+        signatureHasPrefix: /^[a-z0-9]+=/i.test(sig),
+        signatureHeaders: Object.keys(req.headers).filter(h => /sign|hmac|webhook/i.test(h))
+      });
       return res.status(401).json({ error: 'Assinatura inválida' });
     }
     const event = req.body?.event;
