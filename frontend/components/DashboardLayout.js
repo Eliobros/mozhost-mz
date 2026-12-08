@@ -6,33 +6,24 @@ import { useRouter, usePathname } from 'next/navigation';
 import {
   Server,
   Plus,
-  MessageCircle,
   Settings,
-  Info,
-  Globe,
   User,
   LogOut,
   Menu,
   X,
-  Home,
-  FileText,
-  Terminal,
-  Activity,
   Bell,
-  Search,
-  Database,
-  Link2,
-  Zap,
-  Cloud
+  Search
 } from 'lucide-react';
 import NotificationsSystem from './NotificationsSystem';
 import MozhostChat from './MozhostChat';
 import SuspendedScreen from './SuspendedScreen';
+import { NAV_GROUPS, isActive, showBadge, planExpiry } from './navigation';
 import PlanExpiryBanner from './PlanExpiryBanner';
 
 const API = 'https://api.mozhost.shop';
 
-const DashboardLayout = ({ children, currentPage = 'dashboard' }) => {
+const DashboardLayout = ({ children, currentPage }) => {
+  const explicitPage = currentPage !== undefined;
   const router = useRouter();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [user, setUser] = useState(null);
@@ -40,6 +31,7 @@ const DashboardLayout = ({ children, currentPage = 'dashboard' }) => {
   const [showNotifications, setShowNotifications] = useState(false);
   const [showProfile, setShowProfile] = useState(false);
   const [account, setAccount] = useState(null); // { suspended, suspension_reason, plan, ... }
+  const pathname = usePathname();
 
   useEffect(() => {
     const userData = localStorage.getItem('mozhost_user');
@@ -67,9 +59,11 @@ const DashboardLayout = ({ children, currentPage = 'dashboard' }) => {
     router.push('/login');
   };
 
+  // No celular, fecha a gaveta do menu ao mudar de página.
+  useEffect(() => { setSidebarOpen(false); }, [pathname]);
+
   // 🔒 Conta suspensa → mostra a página de bloqueio com dados de pagamento.
   // A página /billing fica liberada para o usuário poder pagar/reativar.
-  const pathname = usePathname();
   if (account && account.suspended && !pathname?.startsWith('/billing')) {
     return (
       <SuspendedScreen
@@ -79,22 +73,14 @@ const DashboardLayout = ({ children, currentPage = 'dashboard' }) => {
     );
   }
 
-  const navigation = [
-    { name: 'Dashboard',     href: '/dashboard',  icon: Home,          current: currentPage === 'dashboard' },
-    { name: 'Containers',    href: '/containers', icon: Server,        current: currentPage === 'containers' },
-    { name: 'Database',      href: '/database',   icon: Database,      current: currentPage === 'database' },
-    { name: 'VPS',           href: '/vps',        icon: Cloud,         current: currentPage === 'vps' },
-    { name: 'Editor',        href: '/files',      icon: FileText,      current: currentPage === 'files' },
-    // { name: 'Terminal',   href: '/terminal',   icon: Terminal,      current: currentPage === 'terminal' },
-    // { name: 'Monitoramento', href: '/monitoring', icon: Activity,   current: currentPage === 'monitoring' },
-    { name: 'Connections',   href: '/connections',   icon: Link2,         current: currentPage === 'connections' },
-    { name: 'API',           href: '/api',        icon: Zap,           current: currentPage === 'api' },
-    { name: 'Suporte',       href: '/support',    icon: MessageCircle, current: currentPage === 'suporte' },
-    { name: 'Perfil',        href: '/profile',    icon: User,          current: currentPage === 'profile' },
-    { name: 'Configurações', href: '/settings',   icon: Settings,      current: currentPage === 'settings' },
-    { name: 'Dominios',      href: '/domains',    icon: Globe,         current: currentPage === 'domains' },
-    { name: 'Sobre nós',	     href: '/about',      icon: Info,          current: currentPage === 'sobre' }
-  ];
+  // Item ativo pelo endereço da página (antes ficava sempre "Dashboard").
+  const navigation = NAV_GROUPS.map((group) => ({
+    ...group,
+    items: group.items.map((item) => ({
+      ...item,
+      current: isActive(item, pathname, explicitPage ? currentPage : null)
+    }))
+  }));
 
   return (
     <div className="min-h-screen bg-gray-50">
@@ -112,14 +98,14 @@ const DashboardLayout = ({ children, currentPage = 'dashboard' }) => {
                 <X className="h-6 w-6 text-white" />
               </button>
             </div>
-            <SidebarContent navigation={navigation} user={user} onLogout={handleLogout} />
+            <SidebarContent navigation={navigation} user={user} account={account} onLogout={handleLogout} />
           </div>
         </div>
       )}
 
       {/* Desktop sidebar */}
       <div className="hidden lg:fixed lg:inset-y-0 lg:z-50 lg:flex lg:w-72 lg:flex-col">
-        <SidebarContent navigation={navigation} user={user} onLogout={handleLogout} />
+        <SidebarContent navigation={navigation} user={user} account={account} onLogout={handleLogout} />
       </div>
 
       {/* Main content */}
@@ -344,7 +330,50 @@ const DashboardLayout = ({ children, currentPage = 'dashboard' }) => {
   );
 };
 
-const SidebarContent = ({ navigation, user, onLogout }) => (
+const fmtDay = (d) =>
+  new Intl.DateTimeFormat('pt-PT', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'Africa/Maputo' }).format(new Date(d));
+
+// Cartão do usuário: plano, vencimento (com atalho para renovar) e limites do plano.
+const UserCard = ({ user, account }) => {
+  const plan = account?.plan || user.plan || 'free';
+  const planLabel = plan.charAt(0).toUpperCase() + plan.slice(1);
+  const expires = planExpiry(account);
+  const daysLeft = expires ? Math.ceil((new Date(expires).getTime() - Date.now()) / 86400000) : null;
+  const expired = daysLeft !== null && daysLeft <= 0;
+  const soon = daysLeft !== null && daysLeft > 0 && daysLeft <= 5;
+  const maxContainers = account?.max_containers ?? user.maxContainers ?? 2;
+  const maxRam = account?.max_ram_mb ?? user.maxRamMb ?? 512;
+
+  return (
+    <div className="bg-white/10 rounded-lg p-4" data-testid="user-card">
+      <div className="flex items-center">
+        <div className="h-10 w-10 rounded-full bg-gradient-to-r from-blue-500 to-blue-700 flex items-center justify-center mr-3 shrink-0">
+          <User className="h-5 w-5 text-white" />
+        </div>
+        <div className="min-w-0 flex-1">
+          <p className="text-sm font-medium text-white truncate">{user.username}</p>
+          <p className="text-xs text-blue-200">Plano {planLabel}</p>
+        </div>
+      </div>
+      {expires && (
+        <div className="mt-3 flex items-center justify-between gap-2">
+          <span className={`text-xs ${expired ? 'text-red-300 font-semibold' : soon ? 'text-amber-300 font-semibold' : 'text-blue-200'}`}>
+            {expired ? `Venceu em ${fmtDay(expires)}` : `Vence em ${fmtDay(expires)}`}
+          </span>
+          <Link href="/billing" className="text-xs font-semibold text-white bg-white/15 hover:bg-white/25 rounded-md px-2.5 py-1 transition-colors">
+            {plan === 'free' ? 'Ver planos' : 'Renovar'}
+          </Link>
+        </div>
+      )}
+      <div className="mt-3 flex justify-between text-xs text-blue-200">
+        <span>Containers: {maxContainers}</span>
+        <span>RAM: {maxRam}MB</span>
+      </div>
+    </div>
+  );
+};
+
+const SidebarContent = ({ navigation, user, account, onLogout }) => (
   <div className="flex grow flex-col gap-y-5 overflow-y-auto bg-gradient-to-b from-blue-950 to-blue-900 px-6 pb-4">
     {/* Logo */}
     <div className="flex h-16 shrink-0 items-center">
@@ -354,71 +383,67 @@ const SidebarContent = ({ navigation, user, onLogout }) => (
         </div>
         <div>
           <h1 className="text-xl font-bold text-white">MozHost</h1>
-          <p className="text-xs text-blue-200">Bot Hosting</p>
+          <p className="text-xs text-blue-200">Cloud &amp; Bot Hosting</p>
         </div>
       </div>
     </div>
 
-    {/* User info */}
-    {user && (
-      <div className="bg-white/10 rounded-lg p-4 mb-2">
-        <div className="flex items-center">
-          <div className="h-10 w-10 rounded-full bg-gradient-to-r from-blue-500 to-blue-700 flex items-center justify-center mr-3">
-            <User className="h-5 w-5 text-white" />
-          </div>
-          <div className="flex-1">
-            <p className="text-sm font-medium text-white">{user.username}</p>
-            <p className="text-xs text-blue-200 capitalize">{user.plan} Plan</p>
-          </div>
-        </div>
-        <div className="mt-3 flex justify-between text-xs text-blue-200">
-          <span>Containers: {user.maxContainers || 2}</span>
-          <span>RAM: {user.maxRamMb || 512}MB</span>
-        </div>
-      </div>
-    )}
+    {user && <UserCard user={user} account={account} />}
 
-    {/* Navigation */}
-    <nav className="flex flex-1 flex-col">
-      <ul role="list" className="flex flex-1 flex-col gap-y-7">
-        <li>
-          <ul role="list" className="-mx-2 space-y-1">
-            {navigation.map((item) => (
-              <li key={item.name}>
-                <Link
-                  href={item.href}
-                  className={`
-                    group flex gap-x-3 rounded-md p-2 text-sm leading-6 font-semibold transition-colors
-                    ${item.current
-                      ? 'bg-blue-600 text-white shadow-lg'
-                      : 'text-blue-200 hover:text-white hover:bg-white/10'
-                    }
-                  `}
-                >
-                  <item.icon className="h-6 w-6 shrink-0" />
-                  {item.name}
-                </Link>
-              </li>
-            ))}
-          </ul>
-        </li>
+    {/* Navegação agrupada */}
+    <nav className="flex flex-1 flex-col" aria-label="Menu principal">
+      <ul role="list" className="flex flex-1 flex-col gap-y-5">
+        {navigation.map((group, gi) => (
+          <li key={group.title || `grupo-${gi}`}>
+            {group.title && (
+              <p className="px-2 mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-blue-300/70">{group.title}</p>
+            )}
+            <ul role="list" className="-mx-2 space-y-1" aria-label={group.title || 'Principal'}>
+              {group.items.map((item) => (
+                <li key={item.href}>
+                  <Link
+                    href={item.href}
+                    aria-current={item.current ? 'page' : undefined}
+                    className={`
+                      group flex items-center gap-x-3 rounded-md p-2 text-sm leading-6 font-semibold transition-colors
+                      ${item.current
+                        ? 'bg-blue-600 text-white shadow-lg'
+                        : 'text-blue-200 hover:text-white hover:bg-white/10'
+                      }
+                    `}
+                  >
+                    <item.icon className="h-5 w-5 shrink-0" />
+                    <span className="flex-1">{item.name}</span>
+                    {showBadge(item.badge) && (
+                      <span className="rounded-full bg-emerald-400/20 text-emerald-200 text-[10px] font-bold uppercase px-2 py-0.5">
+                        {item.badge.label}
+                      </span>
+                    )}
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </li>
+        ))}
 
-        {/* Quick Actions */}
+        {/* Ações rápidas */}
         <li className="mt-auto">
-          <div className="bg-white/5 rounded-lg p-4">              <Link
-                href="/containers"
-                className="w-full flex items-center justify-center gap-2 bg-gradient-to-r from-blue-600 to-blue-700 hover:from-blue-700 hover:to-blue-800 text-white font-semibold py-2 px-4 rounded-lg transition-all"
-              >
+          <div className="bg-white/5 rounded-lg p-4">
+            <Link
+              href="/containers"
+              className="w-full flex items-center justify-center gap-2 bg-gradient-to-r from-blue-600 to-blue-700 hover:from-blue-700 hover:to-blue-800 text-white font-semibold py-2 px-4 rounded-lg transition-all"
+            >
               <Plus className="w-4 h-4" />
               Novo Container
             </Link>
           </div>
 
           <button
+            type="button"
             onClick={onLogout}
             className="group -mx-2 flex w-full gap-x-3 rounded-md p-2 text-sm leading-6 font-semibold text-red-200 hover:text-white hover:bg-red-600/20 transition-colors mt-2"
           >
-            <LogOut className="h-6 w-6 shrink-0" />
+            <LogOut className="h-5 w-5 shrink-0" />
             Sair
           </button>
         </li>
