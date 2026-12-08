@@ -22,8 +22,9 @@ import PlanExpiryBanner from './PlanExpiryBanner';
 
 const API = 'https://api.mozhost.shop';
 
-const DashboardLayout = ({ children, currentPage }) => {
-  const explicitPage = currentPage !== undefined;
+// currentPage é opcional (compatibilidade): sem ele, o item ativo segue o endereço da página.
+const DashboardLayout = ({ children, currentPage = null }) => {
+  const explicitPage = currentPage !== null;
   const router = useRouter();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [user, setUser] = useState(null);
