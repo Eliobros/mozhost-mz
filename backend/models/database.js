@@ -544,6 +544,16 @@ console.log('✅ Email tables initialized successfully');
         )
       `);
 
+      // Tabelas da VPS (vps_payments, vps_instances). Reaproveita a migração, que é segura para
+      // rodar a cada início (CREATE TABLE IF NOT EXISTS + colunas que faltem). Importada aqui
+      // dentro, e não no topo, porque a migração também importa este arquivo.
+      // Em erro, o resto do backend sobe normalmente; só a VPS fica indisponível.
+      try {
+        await require('../migrations/create_vps_tables').up();
+      } catch (error) {
+        console.error('❌ Tabelas da VPS não foram criadas (a VPS fica indisponível até corrigir):', error.message);
+      }
+
       console.log('✅ Database tables initialized successfully');
     } catch (error) {
       console.error('❌ Error initializing database:', error);

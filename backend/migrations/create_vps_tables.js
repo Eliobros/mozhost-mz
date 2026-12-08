@@ -21,7 +21,8 @@
 // vps_instances.pending_key_enc só até o cliente concluir o primeiro download; depois a
 // coluna é zerada. Nunca guarda a chave em texto puro.
 //
-// Uso: `node backend/migrations/create_vps_tables.js`
+// Roda sozinha a cada início do backend (models/database.js -> initTables).
+// Para rodar à mão: `node backend/migrations/create_vps_tables.js`
 const database = require('../models/database');
 
 // Uma FK só funciona se as duas colunas tiverem tipo idêntico (inclusive o
