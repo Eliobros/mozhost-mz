@@ -67,7 +67,7 @@ const WebTerminalContent = () => {
   const loadContainers = async () => {
     try {
       const token = localStorage.getItem('mozhost_token');
-      const response = await fetch('https://api.mozhost.shop/api/containers', {
+      const response = await fetch((process.env.NEXT_PUBLIC_API_URL || 'https://api.mozhost.shop') + '/api/containers', {
         headers: { 'Authorization': `Bearer ${token}` }
       });
 

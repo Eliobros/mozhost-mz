@@ -68,7 +68,7 @@ const [passkeyLoading, setPasskeyLoading] = useState(false);
   const loadUserData = async () => {
     try {
       const token = localStorage.getItem('mozhost_token');
-      const response = await fetch('https://api.mozhost.shop/api/auth/verify', {
+      const response = await fetch((process.env.NEXT_PUBLIC_API_URL || 'https://api.mozhost.shop') + '/api/auth/verify', {
         headers: { 'Authorization': `Bearer ${token}` }
       });
 
@@ -94,7 +94,7 @@ const [passkeyLoading, setPasskeyLoading] = useState(false);
 
     try {
       const token = localStorage.getItem('mozhost_token');
-      const response = await fetch('https://api.mozhost.shop/api/user/profile', {
+      const response = await fetch((process.env.NEXT_PUBLIC_API_URL || 'https://api.mozhost.shop') + '/api/user/profile', {
         method: 'PUT',
         headers: {
           'Authorization': `Bearer ${token}`,
@@ -136,7 +136,7 @@ const [passkeyLoading, setPasskeyLoading] = useState(false);
 
     try {
       const token = localStorage.getItem('mozhost_token');
-      const response = await fetch('https://api.mozhost.shop/api/auth/change-password', {
+      const response = await fetch((process.env.NEXT_PUBLIC_API_URL || 'https://api.mozhost.shop') + '/api/auth/change-password', {
         method: 'PUT',
         headers: {
           'Authorization': `Bearer ${token}`,
@@ -177,7 +177,7 @@ const [passkeyLoading, setPasskeyLoading] = useState(false);
 
   try {
     const token = localStorage.getItem('mozhost_token');
-    const response = await fetch('https://api.mozhost.shop/api/auth/startup-commands', {
+    const response = await fetch((process.env.NEXT_PUBLIC_API_URL || 'https://api.mozhost.shop') + '/api/auth/startup-commands', {
       method: 'PUT',
       headers: {
         'Authorization': `Bearer ${token}`,
@@ -201,7 +201,7 @@ const [passkeyLoading, setPasskeyLoading] = useState(false);
   const exportData = async () => {
     try {
       const token = localStorage.getItem('mozhost_token');
-      const response = await fetch('https://api.mozhost.shop/api/user/export', {
+      const response = await fetch((process.env.NEXT_PUBLIC_API_URL || 'https://api.mozhost.shop') + '/api/user/export', {
         headers: { 'Authorization': `Bearer ${token}` }
       });
 
@@ -234,7 +234,7 @@ const [passkeyLoading, setPasskeyLoading] = useState(false);
 
     try {
       const token = localStorage.getItem('mozhost_token');
-      const response = await fetch('https://api.mozhost.shop/api/user/delete', {
+      const response = await fetch((process.env.NEXT_PUBLIC_API_URL || 'https://api.mozhost.shop') + '/api/user/delete', {
         method: 'DELETE',
         headers: { 'Authorization': `Bearer ${token}` }
       });
@@ -254,7 +254,7 @@ const [passkeyLoading, setPasskeyLoading] = useState(false);
   const loadContainers = async () => {
     try {
       const token = localStorage.getItem('mozhost_token');
-      const response = await fetch('https://api.mozhost.shop/api/containers', {
+      const response = await fetch((process.env.NEXT_PUBLIC_API_URL || 'https://api.mozhost.shop') + '/api/containers', {
         headers: { 'Authorization': `Bearer ${token}` }
       });
       if (response.ok) {
@@ -269,7 +269,7 @@ const [passkeyLoading, setPasskeyLoading] = useState(false);
 const loadPasskeys = async () => {
   try {
     const token = localStorage.getItem('mozhost_token');
-    const response = await fetch('https://api.mozhost.shop/api/passkeys', {
+    const response = await fetch((process.env.NEXT_PUBLIC_API_URL || 'https://api.mozhost.shop') + '/api/passkeys', {
       headers: { 'Authorization': `Bearer ${token}` }
     });
     if (response.ok) {
@@ -289,7 +289,7 @@ const registerPasskey = async () => {
     const token = localStorage.getItem('mozhost_token');
 
     // 1. Obter opções do servidor
-    const optionsRes = await fetch('https://api.mozhost.shop/api/passkeys/register/start', {
+    const optionsRes = await fetch((process.env.NEXT_PUBLIC_API_URL || 'https://api.mozhost.shop') + '/api/passkeys/register/start', {
       method: 'POST',
       headers: {
         'Authorization': `Bearer ${token}`,
@@ -304,7 +304,7 @@ const registerPasskey = async () => {
     const credential = await startRegistration({ optionsJSON: data.options });
 
     // 3. Verificar no servidor
-    const verifyRes = await fetch('https://api.mozhost.shop/api/passkeys/register/finish', {
+    const verifyRes = await fetch((process.env.NEXT_PUBLIC_API_URL || 'https://api.mozhost.shop') + '/api/passkeys/register/finish', {
       method: 'POST',
       headers: {
         'Authorization': `Bearer ${token}`,

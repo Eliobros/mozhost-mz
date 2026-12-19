@@ -66,7 +66,7 @@ const DatabasePage = () => {
         return;
       }
 
-      const response = await fetch('https://api.mozhost.shop/api/databases', {
+      const response = await fetch((process.env.NEXT_PUBLIC_API_URL || 'https://api.mozhost.shop') + '/api/databases', {
         headers: { 'Authorization': `Bearer ${token}` }
       });
 
@@ -94,7 +94,7 @@ const DatabasePage = () => {
     try {
       const token = localStorage.getItem('mozhost_token');
       if (!token) return;
-      const cRes = await fetch('https://api.mozhost.shop/api/containers', {
+      const cRes = await fetch((process.env.NEXT_PUBLIC_API_URL || 'https://api.mozhost.shop') + '/api/containers', {
         headers: { 'Authorization': `Bearer ${token}` }
       }).catch(() => null);
 
@@ -141,7 +141,7 @@ const DatabasePage = () => {
 
     try {
       const token = localStorage.getItem('mozhost_token');
-      const response = await fetch('https://api.mozhost.shop/api/databases', {
+      const response = await fetch((process.env.NEXT_PUBLIC_API_URL || 'https://api.mozhost.shop') + '/api/databases', {
         method: 'POST',
         headers: {
           'Authorization': `Bearer ${token}`,

@@ -45,7 +45,7 @@ const PaymentModal = ({ onClose, onSuccess, amount: initialAmount, description =
   useEffect(() => { billingRef.current = billingId; }, [billingId]);
 
   const API_URL = process.env.NEXT_PUBLIC_API_URL || (process.env.NEXT_PUBLIC_API_URL || 'https://api.mozhost.shop');
-  const ALAUDA_API_URL = 'https://alauda-api.mozhost.shop';
+  const ALAUDA_API_URL = process.env.NEXT_PUBLIC_ALAUDA_API_URL || 'https://alauda-api.mozhost.shop';
   // Para onde voltar depois de pagar (ex: /billing); padrão: página atual.
   const returnTo = (typeof window !== 'undefined' && window.location.pathname) || '/';
   

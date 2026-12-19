@@ -3,7 +3,7 @@
 import React, { useState, useEffect } from "react";
 import { Download, Loader, Receipt, CheckCircle, Clock, XCircle, RefreshCcw } from "lucide-react";
 
-const ALAUDA_API_URL = "https://alauda-api.mozhost.shop";
+const ALAUDA_API_URL = process.env.NEXT_PUBLIC_ALAUDA_API_URL || 'https://alauda-api.mozhost.shop';
 
 const PROVIDER_LABELS: Record<string, string> = {
   mpesa: "M-Pesa",
