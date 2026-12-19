@@ -143,6 +143,46 @@ app.options('*', (req, res) => {
   return res.sendStatus(403);
 });
 
+// 🟢 Proxy reverso de subdomínios de containers (*.mozhost.shop).
+// Tem de vir ANTES do limiter, do express.json() e das rotas /api:
+// assim POST /api/... num subdomínio de container (ex: /api/auth/login em
+// sammy0099-bot.mozhost.shop) chega com o body intacto ao container.
+// Pedidos ao host api.* ou a hosts que não são subdomínio passam (next())
+// e caem nas rotas do backend abaixo.
+const { createProxyMiddleware } = require('http-proxy-middleware');
+app.use(async (req, res, next) => {
+  const hostHeader = req.get('host') || '';
+  const host = hostHeader.split(':')[0];
+
+  const isContainerSubdomain =
+    host && host.endsWith('.mozhost.shop') && host !== 'api.mozhost.shop' && !host.startsWith('api.');
+
+  if (!isContainerSubdomain) {
+    return next();
+  }
+
+  try {
+    const containers = await database.query(
+      'SELECT port FROM containers WHERE domain = ? AND status = ?',
+      [host, 'running']
+    );
+
+    if (containers.length === 0) {
+      return res.status(404).json({ error: 'Container not found' });
+    }
+
+    const proxy = createProxyMiddleware({
+      target: `http://localhost:${containers[0].port}`,
+      changeOrigin: true
+    });
+
+    return proxy(req, res, next);
+  } catch (error) {
+    console.error('Proxy error:', error);
+    return res.status(500).json({ error: 'Proxy error' });
+  }
+});
+
 // Rate limiting
 const RL_WINDOW_MIN = Number(process.env.RATE_LIMIT_WINDOW) || 15;
 const RL_MAX = Number(process.env.RATE_LIMIT_MAX) || 100;
@@ -325,41 +365,6 @@ app.use('/api/alauda', require('./routes/alauda'));
 //   GET  https://api.mozhost.shop/webhook/whatsapp  (verificação da Meta)
 //   POST https://api.mozhost.shop/webhook/whatsapp  (mensagens recebidas)
 app.use('/webhook/whatsapp', require('./routes/whatsapp-webhook'));
-
-app.use('*', async (req, res, next) => {
-  const hostHeader = req.get('host') || '';
-  const host = hostHeader.split(':')[0];
-
-  if (req.originalUrl && req.originalUrl.startsWith('/api')) {
-    return next();
-  }
-
-  if (!host || !host.endsWith('.mozhost.shop') || host === 'api.mozhost.shop' || host.startsWith('api.')) {
-    return next();
-  }
-
-  try {
-    const containers = await database.query(
-      'SELECT port FROM containers WHERE domain = ? AND status = ?',
-      [host, 'running']
-    );
-
-    if (containers.length === 0) {
-      return res.status(404).json({ error: 'Container not found' });
-    }
-
-    const { createProxyMiddleware } = require('http-proxy-middleware');
-    const proxy = createProxyMiddleware({
-      target: `http://localhost:${containers[0].port}`,
-      changeOrigin: true
-    });
-
-    return proxy(req, res, next);
-  } catch (error) {
-    console.error('Proxy error:', error);
-    return res.status(500).json({ error: 'Proxy error' });
-  }
-});
 
 // ============================================
 // ERROR HANDLING
