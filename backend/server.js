@@ -62,12 +62,43 @@ const parseOrigins = (originsStr) => {
 
 const ALLOWED_ORIGINS = parseOrigins(process.env.CORS_ORIGINS || '');
 
+/**
+ * Permite a origem exata OU qualquer subdomínio dos domínios base da lista.
+ * Ex: se CORS_ORIGINS contém https://mozhost.shop, então
+ * https://cliente.mozhost.shop e https://www.mozhost.shop passam.
+ * IPs, localhost e domínios fora da lista continuam por igualdade exata.
+ */
+const isAllowedOrigin = (origin) => {
+  if (!origin) return true;
+  if (ALLOWED_ORIGINS.length === 0) return true;
+  if (ALLOWED_ORIGINS.includes(origin)) return true;
+  let hostname;
+  try {
+    hostname = new URL(origin).hostname.toLowerCase();
+  } catch {
+    return false;
+  }
+  return ALLOWED_ORIGINS.some((allowed) => {
+    let base;
+    try {
+      base = new URL(allowed).hostname.toLowerCase();
+    } catch {
+      return false;
+    }
+    if (!base || base === 'localhost') return false;
+    // Só aplica sufixo a hostnames com ponto (domínios), nunca a IPs
+    if (!base.includes('.')) return false;
+    if (/^\d+\.\d+\.\d+\.\d+$/.test(base)) return false;
+    return hostname === base || hostname.endsWith(`.${base}`);
+  });
+};
+
 const io = new Server(server, {
   cors: {
     origin: (origin, callback) => {
       console.log('🔍 Origin recebido:', JSON.stringify(origin));
       console.log('🔍 Allowed:', ALLOWED_ORIGINS);
-      if (!origin || ALLOWED_ORIGINS.length === 0 || ALLOWED_ORIGINS.includes(origin)) {
+      if (isAllowedOrigin(origin)) {
         return callback(null, true);
       }
       return callback(new Error('Not allowed by CORS'));
@@ -90,7 +121,7 @@ app.use(helmet({
 app.use(cors({
   origin: (origin, callback) => {
     console.log('🔍 [HTTP] Origin recebido:', JSON.stringify(origin));
-    if (!origin || ALLOWED_ORIGINS.length === 0 || ALLOWED_ORIGINS.includes(origin)) {
+    if (isAllowedOrigin(origin)) {
       return callback(null, true);
     }
     return callback(new Error('Not allowed by CORS'));
@@ -102,7 +133,7 @@ app.use(cors({
 
 app.options('*', (req, res) => {
   const reqOrigin = req.headers.origin;
-  if (!reqOrigin || ALLOWED_ORIGINS.length === 0 || ALLOWED_ORIGINS.includes(reqOrigin)) {
+  if (isAllowedOrigin(reqOrigin)) {
     res.header('Access-Control-Allow-Origin', reqOrigin || '');
     res.header('Access-Control-Allow-Methods', 'GET,POST,PUT,DELETE,PATCH,OPTIONS');
     res.header('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Requested-With, X-API-Key, x-admin-password');
