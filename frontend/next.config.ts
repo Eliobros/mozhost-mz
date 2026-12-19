@@ -2,7 +2,7 @@ import type { NextConfig } from 'next'
 import withPWA from 'next-pwa'
 
 const nextConfig: NextConfig = {
-  allowedDevOrigins: ['109.199.126.125'],
+  allowedDevOrigins: ['109.199.126.125', '54.87.50.158'],
   turbopack: {},
   // Habilita image optimization (Core Web Vitals — fator direto de ranking).
   images: {

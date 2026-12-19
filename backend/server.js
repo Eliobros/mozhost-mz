@@ -204,6 +204,7 @@ app.use(passport.initialize());
 
 // Body parsing
 // Garanta que o body-parser capture exatamente o formato string/buffer bruto
+app.use('/proxy', proxyRoutes);
 app.use(express.json({
   limit: '10mb',
   verify: (req, res, buf, encoding) => {
@@ -318,7 +319,7 @@ app.use('/api/admin', adminRouter);
 app.use('/api/containers', containerRoutes);
 app.use('/api/whatsapp-link', whatsappLinkRoutes);
 app.use('/api/files', fileRoutes);
-app.use('/proxy', proxyRoutes);
+//app.use('/proxy', proxyRoutes);
 app.use('/api/monitoring', monitoringRoutes);
 app.use('/api/emails', emailRoutes);
 app.use('/api/github', require('./routes/github'));
