@@ -16,7 +16,7 @@ export default function LogsPage({ containerId }) {
 
   // Conectar WebSocket
   useEffect(() => {
-    const socket = io(process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001');
+    const socket = io(process.env.NEXT_PUBLIC_API_URL || 'https://api.mozhost.shop');
     socketRef.current = socket;
 
     socket.on('connect', () => {

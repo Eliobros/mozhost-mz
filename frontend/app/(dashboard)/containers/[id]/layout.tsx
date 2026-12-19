@@ -20,7 +20,7 @@ import {
   AlertCircle,
 } from "lucide-react";
 
-const API = process.env.NEXT_PUBLIC_API_URL || "https://api.mozhost.shop";
+const API = process.env.NEXT_PUBLIC_API_URL || (process.env.NEXT_PUBLIC_API_URL || 'https://api.mozhost.shop');
 
 const tabs = [
   { id: "files", label: "Ficheiros", icon: FolderOpen },

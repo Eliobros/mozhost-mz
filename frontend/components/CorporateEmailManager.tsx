@@ -7,7 +7,7 @@ import {
   ExternalLink, Info, AlertCircle, X, Inbox, Server,
 } from 'lucide-react';
 
-const API = process.env.NEXT_PUBLIC_API_URL || 'https://api.mozhost.shop';
+const API = process.env.NEXT_PUBLIC_API_URL || (process.env.NEXT_PUBLIC_API_URL || 'https://api.mozhost.shop');
 const WEBMAIL_URL = 'https://mail.eliobrostech.site';
 const MAIL_SERVER = 'mail.eliobrostech.site';
 const SPF_VALUE = 'v=spf1 ip4:13.121.82.195 ~all';

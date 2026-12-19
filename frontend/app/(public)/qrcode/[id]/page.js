@@ -67,7 +67,7 @@ export default function QRCodePage() {
 
   const connectWebSocket = () => {
     const token = localStorage.getItem('mozhost_token');
-    const wsUrl = `wss://api.mozhost.shop/api/qrcode/${containerId}?token=${token}`;
+    const wsUrl = `${(process.env.NEXT_PUBLIC_API_URL || 'https://api.mozhost.shop').replace(/^http/, 'ws')}/api/qrcode/${containerId}?token=${token}`;
 
     const ws = new WebSocket(wsUrl);
     wsRef.current = ws;

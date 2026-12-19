@@ -13,7 +13,7 @@ import {
   FolderOpen,
 } from "lucide-react";
 
-const API = process.env.NEXT_PUBLIC_API_URL || "https://api.mozhost.shop";
+const API = process.env.NEXT_PUBLIC_API_URL || (process.env.NEXT_PUBLIC_API_URL || 'https://api.mozhost.shop');
 
 function getAuthHeaders() {
   const token = localStorage.getItem("mozhost_token");

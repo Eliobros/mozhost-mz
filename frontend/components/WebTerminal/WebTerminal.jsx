@@ -89,7 +89,7 @@ const WebTerminalContent = () => {
   const connectToTerminal = () => {
     const token = localStorage.getItem('mozhost_token');
 
-    const newSocket = io('https://api.mozhost.shop', {
+    const newSocket = io((process.env.NEXT_PUBLIC_API_URL || 'https://api.mozhost.shop'), {
       auth: {
         token: token
       }

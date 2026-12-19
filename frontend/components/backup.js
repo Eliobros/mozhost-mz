@@ -81,7 +81,7 @@ const ContainersPage = () => {
     }
     try {
       const token = localStorage.getItem('mozhost_token');
-      const resp = await fetch(`https://api.mozhost.shop/api/containers/${containerId}/upgrade-storage`, {
+      const resp = await fetch(`${process.env.NEXT_PUBLIC_API_URL || 'https://api.mozhost.shop'}/api/containers/${containerId}/upgrade-storage`, {
         method: 'POST',
         headers: {
           'Authorization': `Bearer ${token}`,
@@ -107,7 +107,7 @@ const ContainersPage = () => {
 
     try {
       const token = localStorage.getItem('mozhost_token');
-      const response = await fetch(`https://api.mozhost.shop/api/containers/${containerId}/${action}`, {
+      const response = await fetch(`${process.env.NEXT_PUBLIC_API_URL || 'https://api.mozhost.shop'}/api/containers/${containerId}/${action}`, {
         method: 'POST',
         headers: { 'Authorization': `Bearer ${token}` }
       });
@@ -166,7 +166,7 @@ const ContainersPage = () => {
 
     try {
       const token = localStorage.getItem('mozhost_token');
-      const response = await fetch(`https://api.mozhost.shop/api/containers/${container.id}`, {
+      const response = await fetch(`${process.env.NEXT_PUBLIC_API_URL || 'https://api.mozhost.shop'}/api/containers/${container.id}`, {
         method: 'DELETE',
         headers: { 'Authorization': `Bearer ${token}` }
       });

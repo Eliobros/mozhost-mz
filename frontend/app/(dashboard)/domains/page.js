@@ -11,7 +11,7 @@ import {
 
 import CorporateEmailManager from '@/components/CorporateEmailManager';
 
-const API = 'https://api.mozhost.shop';
+const API = (process.env.NEXT_PUBLIC_API_URL || 'https://api.mozhost.shop');
 const ALAUDA_API_URL = 'https://alauda-api.mozhost.shop';
 
 // ===== HELPERS =====

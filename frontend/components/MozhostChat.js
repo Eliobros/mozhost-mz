@@ -2,7 +2,7 @@ import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { MessageCircle, X, Send, RotateCcw, Bot, User, Loader2, Headphones, Clock, CheckCircle, AlertCircle, Star } from 'lucide-react';
 import { io } from 'socket.io-client';
 
-const API_BASE = 'https://api.mozhost.shop';
+const API_BASE = (process.env.NEXT_PUBLIC_API_URL || 'https://api.mozhost.shop');
 
 const MozhostChat = () => {
   const [isOpen, setIsOpen] = useState(false);

@@ -567,7 +567,7 @@ const ContainerMetricCard = ({ container }) => {
       try {
         const token = localStorage.getItem('mozhost_token');
         const response = await fetch(
-          `https://api.mozhost.shop/api/monitoring/containers/${container.id}/stats`,
+          `${process.env.NEXT_PUBLIC_API_URL || 'https://api.mozhost.shop'}/api/monitoring/containers/${container.id}/stats`,
           {
             headers: { 'Authorization': `Bearer ${token}` }
           }

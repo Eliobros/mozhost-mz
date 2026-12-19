@@ -67,7 +67,7 @@ const ContainerSettingsModal = ({ container, isOpen, onClose, onUpdate, onDelete
     setRealStats(prev => ({ ...prev, loading: true }));
     try {
       const token = localStorage.getItem('mozhost_token');
-      const response = await fetch(`https://api.mozhost.shop/api/monitoring/containers/${containerId}/stats`, {
+      const response = await fetch(`${process.env.NEXT_PUBLIC_API_URL || 'https://api.mozhost.shop'}/api/monitoring/containers/${containerId}/stats`, {
         headers: { 'Authorization': `Bearer ${token}` }
       });
       if (response.ok) {
@@ -107,7 +107,7 @@ const ContainerSettingsModal = ({ container, isOpen, onClose, onUpdate, onDelete
       };
 
       const token = localStorage.getItem('mozhost_token');
-      const response = await fetch(`https://api.mozhost.shop/api/containers/${container.id}`, {
+      const response = await fetch(`${process.env.NEXT_PUBLIC_API_URL || 'https://api.mozhost.shop'}/api/containers/${container.id}`, {
         method: 'PATCH',
         headers: {
           'Authorization': `Bearer ${token}`,
@@ -139,7 +139,7 @@ const ContainerSettingsModal = ({ container, isOpen, onClose, onUpdate, onDelete
 
     try {
       const token = localStorage.getItem('mozhost_token');
-      const response = await fetch(`https://api.mozhost.shop/api/containers/${container.id}/${action}`, {
+      const response = await fetch(`${process.env.NEXT_PUBLIC_API_URL || 'https://api.mozhost.shop'}/api/containers/${container.id}/${action}`, {
         method: 'POST',
         headers: { 'Authorization': `Bearer ${token}` }
       });
@@ -168,7 +168,7 @@ const ContainerSettingsModal = ({ container, isOpen, onClose, onUpdate, onDelete
 
     try {
       const token = localStorage.getItem('mozhost_token');
-      const response = await fetch(`https://api.mozhost.shop/api/containers/${container.id}`, {
+      const response = await fetch(`${process.env.NEXT_PUBLIC_API_URL || 'https://api.mozhost.shop'}/api/containers/${container.id}`, {
         method: 'DELETE',
         headers: { 'Authorization': `Bearer ${token}` }
       });

@@ -7,7 +7,7 @@ import {
   Server, Loader2, ChevronDown, Zap, Webhook
 } from 'lucide-react';
 
-const API = 'https://api.mozhost.shop';
+const API = (process.env.NEXT_PUBLIC_API_URL || 'https://api.mozhost.shop');
 
 // ========== TAB COMPONENT ==========
 const TabButton = ({ active, onClick, icon: Icon, label, count }) => (

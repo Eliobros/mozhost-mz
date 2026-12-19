@@ -30,7 +30,7 @@ import MozhostChat from './MozhostChat';
 import SuspendedScreen from './SuspendedScreen';
 import PlanExpiryBanner from './PlanExpiryBanner';
 
-const API = 'https://api.mozhost.shop';
+const API = (process.env.NEXT_PUBLIC_API_URL || 'https://api.mozhost.shop');
 
 const DashboardLayout = ({ children, currentPage = 'dashboard' }) => {
   const router = useRouter();

@@ -1,5 +1,5 @@
 // Chamadas à API de VPS (/api/vps) e utilitários de formatação da tela.
-export const API = 'https://api.mozhost.shop';
+export const API = (process.env.NEXT_PUBLIC_API_URL || 'https://api.mozhost.shop');
 
 const token = () => (typeof window !== 'undefined' ? localStorage.getItem('mozhost_token') : '');
 

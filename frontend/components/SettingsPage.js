@@ -331,7 +331,7 @@ const deletePasskey = async (passkeyId) => {
   if (!confirm('Remover esta passkey?')) return;
   try {
     const token = localStorage.getItem('mozhost_token');
-    const response = await fetch(`https://api.mozhost.shop/api/passkeys/${passkeyId}`, {
+    const response = await fetch(`${process.env.NEXT_PUBLIC_API_URL || 'https://api.mozhost.shop'}/api/passkeys/${passkeyId}`, {
       method: 'DELETE',
       headers: { 'Authorization': `Bearer ${token}` }
     });
@@ -353,7 +353,7 @@ const deletePasskey = async (passkeyId) => {
     setLoadingEnv(true);
     try {
       const token = localStorage.getItem('mozhost_token');
-      const response = await fetch(`https://api.mozhost.shop/api/containers/${containerId}`, {
+      const response = await fetch(`${process.env.NEXT_PUBLIC_API_URL || 'https://api.mozhost.shop'}/api/containers/${containerId}`, {
         headers: { 'Authorization': `Bearer ${token}` }
       });
       if (response.ok) {
@@ -386,7 +386,7 @@ const deletePasskey = async (passkeyId) => {
       });
 
       const token = localStorage.getItem('mozhost_token');
-      const response = await fetch(`https://api.mozhost.shop/api/containers/${selectedContainerId}`, {
+      const response = await fetch(`${process.env.NEXT_PUBLIC_API_URL || 'https://api.mozhost.shop'}/api/containers/${selectedContainerId}`, {
         method: 'PATCH',
         headers: {
           'Authorization': `Bearer ${token}`,

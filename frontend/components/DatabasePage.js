@@ -35,7 +35,7 @@ const DatabasePage = () => {
     setDeletingId(id);
     try {
       const token = localStorage.getItem('mozhost_token');
-      const res = await fetch(`https://api.mozhost.shop/api/databases/${id}`, {
+      const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL || 'https://api.mozhost.shop'}/api/databases/${id}`, {
         method: 'DELETE',
         headers: { 'Authorization': `Bearer ${token}` }
       });

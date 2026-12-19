@@ -49,7 +49,7 @@ const LogsPage = ({
 
   const connectWebSocket = () => {
     const token = getAuthToken();
-    const wsUrl = `wss://api.mozhost.shop/api/logs/${containerId}?token=${token}`;
+    const wsUrl = `${(process.env.NEXT_PUBLIC_API_URL || 'https://api.mozhost.shop').replace(/^http/, 'ws')}/api/logs/${containerId}?token=${token}`;
 
     console.log('[Logs] Conectando ao WebSocket:', wsUrl);
 

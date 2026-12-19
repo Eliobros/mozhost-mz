@@ -33,7 +33,7 @@ export default function ContainerTerminal({
 
   useEffect(() => {
     const token = localStorage.getItem("mozhost_token");
-    const s = io("https://api.mozhost.shop", { auth: { token } });
+    const s = io((process.env.NEXT_PUBLIC_API_URL || 'https://api.mozhost.shop'), { auth: { token } });
 
     s.on("connect", () => {
       setConnected(true);
@@ -131,7 +131,7 @@ export default function ContainerTerminal({
     setConnected(false);
     setOutput("");
     const token = localStorage.getItem("mozhost_token");
-    const s = io("https://api.mozhost.shop", { auth: { token } });
+    const s = io((process.env.NEXT_PUBLIC_API_URL || 'https://api.mozhost.shop'), { auth: { token } });
     s.on("connect", () => {
       setConnected(true);
       s.emit("connect-terminal", { containerId });

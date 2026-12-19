@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { AlertTriangle, Clock, X } from 'lucide-react';
 
-const API = 'https://api.mozhost.shop';
+const API = (process.env.NEXT_PUBLIC_API_URL || 'https://api.mozhost.shop');
 const WARN_DAYS = 5; // começa a avisar quando faltam 5 dias ou menos
 
 // Aviso no topo quando o plano está perto de expirar (ou já expirou).

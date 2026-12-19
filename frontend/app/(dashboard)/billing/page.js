@@ -9,7 +9,7 @@ import {
   Copy, Sparkles, Receipt, Download, RefreshCcw
 } from 'lucide-react';
 
-const API = 'https://api.mozhost.shop';
+const API = (process.env.NEXT_PUBLIC_API_URL || 'https://api.mozhost.shop');
 
 // Preço cobrado por método (M-Pesa absorve a taxa; e-Mola e cartão repassam a taxa do processador).
 const priceFor = (plan, method) => plan?.price_by_method?.[method] ?? plan?.price_mt;

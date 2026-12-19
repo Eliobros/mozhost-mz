@@ -115,7 +115,7 @@ const ProfilePage = () => {
         // recalcula o uso real da pasta de cada container e atualiza o banco.
         const usedList = await Promise.all(containers.map(async (c) => {
           try {
-            const r = await fetch(`https://api.mozhost.shop/api/files/${c.id}/storage`, {
+            const r = await fetch(`${process.env.NEXT_PUBLIC_API_URL || 'https://api.mozhost.shop'}/api/files/${c.id}/storage`, {
               headers: { 'Authorization': `Bearer ${token}` }
             });
             if (!r.ok) return c.storage_used_mb || 0;

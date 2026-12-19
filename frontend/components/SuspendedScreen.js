@@ -7,7 +7,7 @@ import {
   Rocket, Crown, Loader2, RefreshCw
 } from 'lucide-react';
 
-const API = 'https://api.mozhost.shop';
+const API = (process.env.NEXT_PUBLIC_API_URL || 'https://api.mozhost.shop');
 
 const PLAN_ICONS = { starter: Zap, basic: Star, pro: Rocket, business: Crown };
 const PLAN_COLORS = {

@@ -6,7 +6,7 @@ import {
   Music2, Mic2, CheckCircle, AlertCircle, Loader2, ShoppingCart, Activity, Lock
 } from 'lucide-react';
 
-const API = 'https://api.mozhost.shop';
+const API = (process.env.NEXT_PUBLIC_API_URL || 'https://api.mozhost.shop');
 
 const SERVICE_ICONS = {
   youtube: Youtube, tiktok: Music, instagram: Instagram, facebook: Facebook,

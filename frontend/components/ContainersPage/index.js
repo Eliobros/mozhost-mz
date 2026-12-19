@@ -77,7 +77,7 @@ useEffect(() => {
  const loadStats = async () => {
   try {
     const token = localStorage.getItem('mozhost_token');
-    const response = await fetch(`${process.env.NEXT_PUBLIC_API_URL || 'https://api.mozhost.shop'}/api/containers/stats/all`, {
+    const response = await fetch(`${process.env.NEXT_PUBLIC_API_URL || (process.env.NEXT_PUBLIC_API_URL || 'https://api.mozhost.shop')}/api/containers/stats/all`, {
       headers: { 'Authorization': `Bearer ${token}` }
     });
     const data = await response.json();
