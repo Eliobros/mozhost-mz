@@ -21,12 +21,14 @@ const checkAdmin = (req, res, next) => {
 };
 
 // Função que substitui os {{prefixos}}
+const NOMES_PLANOS = { free: 'Gratuito', starter: 'Starter', basic: 'Basic', pro: 'Pro', business: 'Business' };
 function aplicarTemplate(template, usuario) {
+  const plano = NOMES_PLANOS[usuario.plan] || usuario.plan || 'Gratuito';
   return template
     .replace(/{{username}}/g, usuario.username)
     .replace(/{{email}}/g, usuario.email)
-    .replace(/{{coins}}/g, usuario.coins)
-    .replace(/{{plan}}/g, usuario.plan)
+    // {{coins}} foi substituído por {{plano}}; templates antigos passam a mostrar o plano.
+    .replace(/{{(plano|plan|coins)}}/g, plano)
     .replace(/{{link}}/g, 'https://mozhost.shop/dashboard')
 }
 

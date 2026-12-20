@@ -139,7 +139,7 @@ function VpsContent() {
   return (
     <div className="min-h-screen bg-gray-50 p-3 sm:p-6">
       <div className="max-w-6xl mx-auto space-y-6">
-        <div className="bg-gradient-to-r from-blue-600 to-blue-700 rounded-xl shadow-lg p-5 sm:p-8 text-white">
+        <div className="bg-brand-gradient rounded-xl shadow-lg p-5 sm:p-8 text-white">
           <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
             <div className="flex items-center gap-4">
               <div className="w-12 h-12 bg-white/20 rounded-xl flex items-center justify-center"><Cloud className="w-6 h-6" /></div>

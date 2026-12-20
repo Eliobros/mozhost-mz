@@ -375,7 +375,7 @@ const UserCard = ({ user, account }) => {
 };
 
 const SidebarContent = ({ navigation, user, account, onLogout }) => (
-  <div className="flex grow flex-col gap-y-5 overflow-y-auto bg-gradient-to-b from-blue-950 to-blue-900 px-6 pb-4">
+  <div className="flex grow flex-col gap-y-5 overflow-y-auto bg-[#061E45] px-6 pb-4">
     {/* Logo */}
     <div className="flex h-16 shrink-0 items-center">
       <div className="flex items-center">

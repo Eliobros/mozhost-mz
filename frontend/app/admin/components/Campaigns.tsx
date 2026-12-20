@@ -114,7 +114,7 @@ export const Campaigns: React.FC<CampaignsProps> = ({ password }) => {
       <div className="bg-blue-50 border border-blue-200 rounded-lg p-4 mb-6">
         <p className="text-sm font-semibold text-blue-700 mb-2">Prefixos disponíveis:</p>
         <div className="flex flex-wrap gap-2">
-          {['{{username}}', '{{email}}', '{{coins}}', '{{link}}'].map(p => (
+          {['{{username}}', '{{email}}', '{{plano}}', '{{link}}'].map(p => (
             <span
               key={p}
               className="bg-blue-100 text-blue-800 text-xs font-mono px-2 py-1 rounded cursor-pointer hover:bg-blue-200"
@@ -135,7 +135,7 @@ export const Campaigns: React.FC<CampaignsProps> = ({ password }) => {
             type="text"
             value={assunto}
             onChange={e => setAssunto(e.target.value)}
-            placeholder="Ex: Os teus {{coins}} coins estão esperando!"
+            placeholder="Ex: O teu plano {{plano}} está à tua espera!"
             className="w-full border border-gray-300 rounded-lg p-3 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
           />
         </div>
@@ -146,7 +146,7 @@ export const Campaigns: React.FC<CampaignsProps> = ({ password }) => {
             value={corpo}
             onChange={e => setCorpo(e.target.value)}
             rows={10}
-            placeholder={`<h2>Olá {{username}}!</h2>\n<p>Tens <strong>{{coins}} coins</strong> esperando por ti!</p>\n<a href="{{link}}">Começar agora →</a>`}
+            placeholder={`<h2>Olá {{username}}!</h2>\n<p>O teu plano atual é <strong>{{plano}}</strong>.</p>\n<a href="{{link}}">Começar agora →</a>`}
             className="w-full border border-gray-300 rounded-lg p-3 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-blue-500"
           />
         </div>
