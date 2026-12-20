@@ -96,8 +96,6 @@ const isAllowedOrigin = (origin) => {
 const io = new Server(server, {
   cors: {
     origin: (origin, callback) => {
-      console.log('🔍 Origin recebido:', JSON.stringify(origin));
-      console.log('🔍 Allowed:', ALLOWED_ORIGINS);
       if (isAllowedOrigin(origin)) {
         return callback(null, true);
       }
@@ -120,7 +118,6 @@ app.use(helmet({
 
 app.use(cors({
   origin: (origin, callback) => {
-    console.log('🔍 [HTTP] Origin recebido:', JSON.stringify(origin));
     if (isAllowedOrigin(origin)) {
       return callback(null, true);
     }
@@ -150,6 +147,7 @@ app.options('*', (req, res) => {
 // Pedidos ao host api.* ou a hosts que não são subdomínio passam (next())
 // e caem nas rotas do backend abaixo.
 const { createProxyMiddleware } = require('http-proxy-middleware');
+const subdomainProxies = new Map(); // porta -> middleware
 app.use(async (req, res, next) => {
   const hostHeader = req.get('host') || '';
   const host = hostHeader.split(':')[0];

@@ -93,22 +93,17 @@ const resolveContainerPort = async (req, res, next) => {
   }
 };
 
-// Proxy middleware dinâmico
-const createDynamicProxy = (req, res, next) => {
-  const targetPort = req.targetPort;
-  
-  if (!targetPort) {
-    return res.status(500).json({
-      error: 'No target port',
-      message: 'Container port not resolved'
-    });
-  }
-
-  // Criar proxy middleware dinamicamente
-  const proxyMiddleware = createProxyMiddleware({
+// Proxy middleware dinâmico: um middleware por porta, criado uma vez e reutilizado.
+// Tudo o que depende da requisição (container, porta) é lido de `req` na hora da chamada.
+const proxyCache = new Map(); // porta -> middleware
+const getProxyForPort = (targetPort) => {
+  let proxy = proxyCache.get(targetPort);
+  if (proxy) return proxy;
+  proxy = createProxyMiddleware({
     target: `http://localhost:${targetPort}`,
     changeOrigin: true,
-    pathRewrite: (path, req) => {
+    logLevel: 'warn', // sem "[HPM] Proxy created"; só avisos e erros
+    pathRewrite: (path) => {
       // Remove /proxy/subdomain da URL
       return path.replace(/^\/proxy\/[^\/]+/, '') || '/';
     },
@@ -128,7 +123,6 @@ const createDynamicProxy = (req, res, next) => {
     },
     onProxyReq: (proxyReq, req, res) => {
       console.log(`📡 Proxy request: ${req.method} ${req.url} -> localhost:${targetPort}`);
-      
       // Adicionar headers customizados
       proxyReq.setHeader('X-Container-Name', req.containerInfo?.name || 'unknown');
       proxyReq.setHeader('X-Container-Id', req.containerInfo?.id || 'unknown');
@@ -140,10 +134,19 @@ const createDynamicProxy = (req, res, next) => {
       proxyRes.headers['X-Container'] = req.containerInfo?.name || 'unknown';
     }
   });
-
-  proxyMiddleware(req, res, next);
+  proxyCache.set(targetPort, proxy);
+  return proxy;
 };
-
+const createDynamicProxy = (req, res, next) => {
+  const targetPort = req.targetPort;
+  if (!targetPort) {
+    return res.status(500).json({
+      error: 'No target port',
+      message: 'Container port not resolved'
+    });
+  }
+  getProxyForPort(targetPort)(req, res, next);
+};
 // Rota principal do proxy
 router.all('/:subdomain/*', resolveContainerPort, createDynamicProxy);
 router.all('/:subdomain', resolveContainerPort, createDynamicProxy);
