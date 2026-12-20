@@ -44,7 +44,7 @@ function PlanCard({ plan, current, onSelect, isCurrentPlan, renewable }) {
     starter: { bg: 'from-blue-500 to-cyan-500', border: 'border-blue-200', badge: 'bg-blue-100 text-blue-700' },
     basic: { bg: 'from-blue-500 to-cyan-500', border: 'border-blue-200', badge: 'bg-blue-100 text-blue-700' },
     pro: { bg: 'from-orange-500 to-red-500', border: 'border-orange-200', badge: 'bg-orange-100 text-orange-700' },
-    business: { bg: 'from-yellow-500 to-amber-500', border: 'border-yellow-200', badge: 'bg-yellow-100 text-yellow-700' }
+    business: { bg: 'from-[#061E45] via-[#0A2E63] to-[#0066CC]', border: 'border-blue-200', badge: 'bg-blue-100 text-blue-700' }
   };
   const Icon = planIcons[plan.id] || Zap;
   const colors = planColors[plan.id] || planColors.starter;
@@ -380,7 +380,7 @@ function BillingContent() {
       <div className="max-w-6xl mx-auto">
 
         {/* Header */}
-        <div className="bg-gradient-to-r from-blue-600 to-blue-700 rounded-xl shadow-lg p-5 sm:p-8 mb-6 text-white">
+        <div className="bg-brand-gradient rounded-xl shadow-lg p-5 sm:p-8 mb-6 text-white">
           <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
             <div className="flex items-center gap-4">
               <div className="w-12 h-12 sm:w-14 sm:h-14 bg-white/20 rounded-xl flex items-center justify-center backdrop-blur-sm">
@@ -534,13 +534,13 @@ function BillingContent() {
                               Plano {plan?.name || b.plan_id}
                             </p>
                             <p className="text-xs text-gray-500">
-                              {new Date(b.created_at).toLocaleDateString('pt-BR')} • {b.method?.toUpperCase()} • Ref: {b.reference_code}
+                              {new Date(b.created_at).toLocaleDateString('pt-BR')} • {b.method === 'manual' ? 'ATIVAÇÃO MANUAL' : b.method?.toUpperCase()} • Ref: {b.reference_code}
                             </p>
                           </div>
                         </div>
                         <div className="flex items-center gap-3 flex-shrink-0">
                           <span className="font-bold text-gray-900 text-sm">
-                            MT {parseFloat(b.amount).toFixed(0)}
+                            {b.method === 'manual' ? 'Ativação Manual' : `MT ${parseFloat(b.amount).toFixed(0)}`}
                           </span>
                           <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${st.cls}`}>
                             {st.text}
@@ -549,7 +549,7 @@ function BillingContent() {
                             <button
                               onClick={() => handleDownloadReceipt(b.id)}
                               disabled={downloadingReceiptId === b.id}
-                              className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg bg-gradient-to-r from-blue-600 to-purple-600 hover:from-blue-700 hover:to-purple-700 text-white disabled:opacity-50 transition-all"
+                              className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg bg-gradient-to-r from-blue-600 to-blue-700 hover:from-blue-700 hover:to-blue-800 text-white disabled:opacity-50 transition-all"
                               title="Baixar recibo (PDF)"
                             >
                               {downloadingReceiptId === b.id ? (
