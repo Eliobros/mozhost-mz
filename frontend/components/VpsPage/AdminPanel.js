@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import { Loader2, Lock, Unlock, Trash2, Square, RefreshCw, AlertTriangle, CheckCircle2, ShieldAlert, Play } from 'lucide-react';
-import { api, fmtDate, fmtMt, statusInfo, TONES } from './api';
+import { api, setStepUpRequester, submitStepUp, clearStepUp, fmtDate, fmtMt, statusInfo, TONES } from './api';
 
 const STATUSES = ['', 'running', 'stopped', 'grace', 'provisioning', 'deleting', 'failed', 'deleted'];
 
@@ -218,8 +218,61 @@ function Maintenance({ onToast }) {
   );
 }
 
+/** Pede o código do Authenticator quando uma ação destrutiva exige 2FA. */
+function StepUpModal({ onDone }) {
+  const [code, setCode] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const submit = async () => {
+    setBusy(true); setError('');
+    try {
+      await submitStepUp(code.trim());
+      onDone(true);
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4" role="dialog" aria-label="Confirmar com Authenticator">
+      <div className="bg-white rounded-2xl p-5 w-full max-w-sm space-y-3">
+        <p className="font-semibold text-gray-900 flex items-center gap-2"><ShieldAlert className="w-4 h-4" /> Confirmar com Authenticator</p>
+        <p className="text-xs text-gray-600">Digite o código de 6 dígitos para continuar. A confirmação vale 15 minutos.</p>
+        <input
+          value={code}
+          onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+          inputMode="numeric" autoComplete="one-time-code" aria-label="Código de 6 dígitos"
+          className="w-full border rounded-lg px-3 py-2 text-center tracking-widest text-lg"
+          onKeyDown={(e) => { if (e.key === 'Enter' && code.length === 6) submit(); }}
+        />
+        {error && <p className="text-xs text-red-700" role="alert">{error}</p>}
+        <div className="flex gap-2 justify-end">
+          <button type="button" onClick={() => onDone(false)} className="px-3 py-1.5 text-xs border rounded-lg">Cancelar</button>
+          <button type="button" onClick={submit} disabled={code.length !== 6 || busy}
+            className="px-3 py-1.5 text-xs font-semibold rounded-lg text-white bg-blue-600 disabled:opacity-50 flex items-center gap-1">
+            {busy && <Loader2 className="w-3 h-3 animate-spin" />}Confirmar
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
 export default function AdminPanel({ onToast }) {
   const [tab, setTab] = useState('vps');
+  const [pending, setPending] = useState(null);
+  useEffect(() => {
+    setStepUpRequester(() => new Promise((resolve, reject) => {
+      setPending({ resolve, reject });
+    }));
+    return () => { setStepUpRequester(null); clearStepUp(); };
+  }, []);
+  const finishStepUp = (ok) => {
+    const p = pending;
+    setPending(null);
+    if (!p) return;
+    if (ok) p.resolve(); else p.reject(new Error('Confirmação com Authenticator cancelada.'));
+  };
   const tabs = [['vps', 'Todas as VPS'], ['refunds', 'Reembolsos'], ['maintenance', 'Manutenção']];
   return (
     <section className="bg-white rounded-2xl border border-gray-200 shadow-sm p-5" aria-label="Administração de VPS">
@@ -235,6 +288,7 @@ export default function AdminPanel({ onToast }) {
       {tab === 'vps' && <AllVps onToast={onToast} />}
       {tab === 'refunds' && <Refunds onToast={onToast} />}
       {tab === 'maintenance' && <Maintenance onToast={onToast} />}
+      {pending && <StepUpModal onDone={finishStepUp} />}
     </section>
   );
 }

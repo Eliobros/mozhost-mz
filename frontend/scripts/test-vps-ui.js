@@ -145,11 +145,16 @@ global.fetch = async (url, opts = {}) => {
   const p = u.pathname.replace('/api/vps', '') || '/';
   const method = opts.method || 'GET';
   const body = opts.body ? JSON.parse(opts.body) : undefined;
-  db.calls.push({ method, path: p + u.search, body, auth: opts.headers?.Authorization });
+  db.calls.push({ method, path: p + u.search, body, auth: opts.headers?.Authorization, stepUp: opts.headers?.['X-Admin-2FA'] });
   let m;
   if (method === 'GET' && p === '/plans') return json(200, { success: true, plans: PLANS, rules: RULES });
   if (method === 'GET' && p === '/') return json(200, { success: true, vps: db.vps });
   if (p.startsWith('/admin')) {
+    if (method === 'POST' && p === '/admin/2fa') {
+      if (body.code !== '123456') return json(401, { error: 'Código inválido.' });
+      return json(200, { success: true, token: 'stepup-tok', expiresIn: 900 });
+    }
+    if (db.mfa && method !== 'GET' && opts.headers?.['X-Admin-2FA'] !== 'stepup-tok') return json(403, { error: 'Confirme com o Authenticator.', code: 'ADMIN_2FA_REQUIRED' });
     if (!db.admin) return json(403, { error: 'Apenas administradores' });
     if (method === 'GET' && p === '/admin/all') return json(200, { success: true, vps: u.searchParams.get('status') === '__check__' ? [] : db.adminRows });
     if (method === 'GET' && p === '/admin/payments') return json(200, { success: true, payments: db.refunds });
@@ -530,6 +535,29 @@ async function test(name, fn) {
       assert.deepStrictEqual(callsTo('DELETE', '/admin/10')[0].body, { confirm: true });
     });
 
+    await test('administração com 2FA: ação destrutiva pede código, repete a ação e reaproveita o step-up', async () => {
+      db.admin = true; db.mfa = true;
+      db.vps = [mkVps({ id: 1, name: 'minha' })];
+      db.adminRows = [mkVps({ id: 10, name: 'cliente-vps', username: 'ana', email: 'ana@x.com' }), mkVps({ id: 11, name: 'abusiva', status: 'stopped', liveState: 'stopped', blockedBySupport: true, username: 'bruno', email: 'b@x.com' })];
+      open();
+      const panel = await screen.findByLabelText('Administração de VPS');
+      await within(panel).findByText(/ana@x.com/);
+      fireEvent.click(within(within(panel).getByTestId('admin-vps-11')).getByRole('button', { name: /Liberar/ }));
+      const dialog = await screen.findByRole('dialog', { name: /Authenticator/ });
+      const input = within(dialog).getByLabelText('Código de 6 dígitos');
+      fireEvent.change(input, { target: { value: '000000' } });
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Confirmar' }));
+      await within(dialog).findByText('Código inválido.');
+      assert.strictEqual(callsTo('POST', '/admin/11/release').filter((c) => c.stepUp).length, 0);
+      fireEvent.change(input, { target: { value: '123456' } });
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Confirmar' }));
+      await waitFor(() => assert.strictEqual(callsTo('POST', '/admin/11/release').filter((c) => c.stepUp === 'stepup-tok').length, 1));
+      await waitFor(() => assert.strictEqual(screen.queryByRole('dialog', { name: /Authenticator/ }), null));
+      // segunda ação: já tem step-up, não pede de novo
+      fireEvent.click(within(within(panel).getByTestId('admin-vps-11')).getByRole('button', { name: /Liberar/ }));
+      await waitFor(() => assert.strictEqual(callsTo('POST', '/admin/11/release').filter((c) => c.stepUp === 'stepup-tok').length, 2));
+      assert.strictEqual(callsTo('POST', '/admin/2fa').length, 2);
+    });
     await test('administração: reembolsos pendentes, marcar como reembolsado, órfãos e rotina manual', async () => {
       db.admin = true;
       db.refunds = [{ id: 31, amount: 555, method: 'mpesa', kind: 'new', username: 'carla', email: 'c@x.com', reference_code: 'MZVPSABC', last_error: 'AWS falhou', paid_at: future(-1), created_at: future(-1) }];
