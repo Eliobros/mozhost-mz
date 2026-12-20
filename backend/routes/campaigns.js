@@ -1,4 +1,5 @@
 const express = require('express');
+const adminSecurity = require('../utils/adminSecurity');
 const router = express.Router();
 const database = require('../models/database');
 const { Resend } = require('resend');
@@ -12,7 +13,7 @@ const checkAdmin = (req, res, next) => {
     req.body?.password ||
     req.headers['x-admin-password'];
 
-  if (!password || password !== (process.env.ADMIN_PASSWORD || 'Cadeira33@')) {
+  if (!adminSecurity.isAdminRequest(req, password)) {
     return res.status(401).json({ success: false, message: 'Senha inválida' });
   }
   req.user = { username: 'admin' };
@@ -20,12 +21,14 @@ const checkAdmin = (req, res, next) => {
 };
 
 // Função que substitui os {{prefixos}}
+const NOMES_PLANOS = { free: 'Gratuito', starter: 'Starter', basic: 'Basic', pro: 'Pro', business: 'Business' };
 function aplicarTemplate(template, usuario) {
+  const plano = NOMES_PLANOS[usuario.plan] || usuario.plan || 'Gratuito';
   return template
     .replace(/{{username}}/g, usuario.username)
     .replace(/{{email}}/g, usuario.email)
-    .replace(/{{coins}}/g, usuario.coins)
-    .replace(/{{plan}}/g, usuario.plan)
+    // {{coins}} foi substituído por {{plano}}; templates antigos passam a mostrar o plano.
+    .replace(/{{(plano|plan|coins)}}/g, plano)
     .replace(/{{link}}/g, 'https://mozhost.shop/dashboard')
 }
 

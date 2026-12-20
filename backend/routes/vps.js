@@ -16,6 +16,10 @@
 //   GET    /admin/all            todas as VPS (?status=)
 //   GET    /admin/orphans        recursos na AWS sem registro no banco
 //   POST   /admin/lifecycle/run  roda agora a rotina de vencimento/carência/exclusão
+//   GET    /admin/2fa/status     o 2FA está ativo? (para a tela saber se vai pedir o código)
+//   POST   /admin/2fa            { code } troca o código do Authenticator por uma confirmação de 15 min
+// As ações destrutivas (parar/bloquear, liberar, apagar, reembolso, rotina) exigem essa confirmação
+// no cabeçalho X-Admin-2FA quando ADMIN_TOTP_SECRET está configurado.
 //   GET    /admin/payments       pagamentos de VPS (?status=refund_required)
 //   POST   /admin/payments/:pid/refunded   marca um reembolso como feito
 //   POST   /admin/:id/stop       para na hora e bloqueia o cliente de iniciar (admin_hold)
@@ -29,6 +33,7 @@ const lightsail = require('../services/lightsailService');
 const vpsPayments = require('../services/vpsPaymentService');
 const vpsLifecycle = require('../services/vpsLifecycleService');
 const { isAdminUser } = require('../utils/admin');
+const adminSecurity = require('../utils/adminSecurity');
 const { VPS_PLANS, VPS_RULES } = require('../config/vpsPlans');
 
 const router = express.Router();
@@ -83,6 +88,16 @@ async function loadContact(userId) {
 function requireAdmin(req, res, next) {
   if (!isAdminUser(req.user.userId)) return res.status(403).json({ error: 'Apenas administradores' });
   next();
+}
+
+// Passo extra (código do Authenticator) para ações destrutivas do painel de VPS.
+// Sem ADMIN_TOTP_SECRET (transição) não exige nada; com ele, só passa quem confirmou nos últimos 15 min.
+function requireStepUp(req, res, next) {
+  const state = adminSecurity.totpState();
+  if (state === 'off') return next();
+  if (state === 'invalid') return res.status(503).json({ error: 'ADMIN_TOTP_SECRET inválido no servidor.' });
+  if (adminSecurity.verifyStepUp(req.get('x-admin-2fa'), req.user.userId)) return next();
+  return res.status(403).json({ error: 'Confirme com o código do Authenticator para continuar.', code: 'ADMIN_2FA_REQUIRED' });
 }
 
 function sendError(res, error, fallback = 'Erro ao processar o pedido') {
@@ -170,6 +185,33 @@ router.get('/plans', (req, res) => {
 });
 
 // ===== Admin (antes das rotas /:id) =====
+router.get('/admin/2fa/status', requireAdmin, (req, res) => {
+  const state = adminSecurity.totpState();
+  res.json({ success: true, required: state === 'on', configured: state !== 'off' });
+});
+
+router.post('/admin/2fa', requireAdmin, async (req, res) => {
+  try {
+    if (adminSecurity.totpState() !== 'on') return res.status(409).json({ error: 'O 2FA não está configurado no servidor.' });
+    const key = `vps:${req.user.userId}:${req.ip}`;
+    const lock = adminSecurity.lockStatus(key);
+    if (lock.locked) {
+      res.set('Retry-After', String(lock.retryAfterS));
+      return res.status(429).json({ error: 'Muitas tentativas. Aguarde alguns minutos.', retryAfter: lock.retryAfterS });
+    }
+    if (!adminSecurity.verifyAndConsume(adminSecurity.rawTotpSecret(), req.body?.code)) {
+      adminSecurity.recordFailure(key);
+      console.warn(`[VPS][ADMIN] código 2FA inválido (usuário ${req.user.userId}, ${req.ip})`);
+      return res.status(401).json({ error: 'Código inválido ou já usado. Aguarde o próximo código do Authenticator.' });
+    }
+    adminSecurity.recordSuccess(key);
+    console.log(`[VPS][ADMIN] 2FA confirmado (usuário ${req.user.userId})`);
+    res.json({ success: true, token: adminSecurity.issueStepUp(req.user.userId), expiresIn: adminSecurity.STEP_UP_TTL_S });
+  } catch (error) {
+    sendError(res, error, 'Falha ao confirmar o código');
+  }
+});
+
 router.get('/admin/all', requireAdmin, async (req, res) => {
   try {
     const status = req.query.status;
@@ -208,7 +250,7 @@ router.get('/admin/payments', requireAdmin, async (req, res) => {
   }
 });
 
-router.post('/admin/payments/:pid(\\d+)/refunded', requireAdmin, async (req, res) => {
+router.post('/admin/payments/:pid(\\d+)/refunded', requireAdmin, requireStepUp, async (req, res) => {
   try {
     const done = await vpsPayments.markRefunded(req.params.pid, req.body?.note);
     if (!done) return res.status(409).json({ error: 'Este pagamento não está a aguardar reembolso.' });
@@ -219,7 +261,7 @@ router.post('/admin/payments/:pid(\\d+)/refunded', requireAdmin, async (req, res
   }
 });
 
-router.post('/admin/lifecycle/run', requireAdmin, actionLimiter, async (req, res) => {
+router.post('/admin/lifecycle/run', requireAdmin, requireStepUp, actionLimiter, async (req, res) => {
   try {
     console.log(`[VPS] admin ${req.user.userId} rodou a rotina de ciclo de vida manualmente`);
     res.json({ success: true, summary: await vpsLifecycle.runLifecycle({ forceOrphanCheck: true }) });
@@ -245,7 +287,7 @@ async function loadAnyById(req, res) {
   return rows[0];
 }
 
-router.post(`/admin/:id(\\d+)/stop`, requireAdmin, actionLimiter, async (req, res) => {
+router.post(`/admin/:id(\\d+)/stop`, requireAdmin, requireStepUp, actionLimiter, async (req, res) => {
   try {
     const row = await loadAnyById(req, res);
     if (!row) return;
@@ -264,7 +306,7 @@ router.post(`/admin/:id(\\d+)/stop`, requireAdmin, actionLimiter, async (req, re
   }
 });
 
-router.post(`/admin/:id(\\d+)/release`, requireAdmin, async (req, res) => {
+router.post(`/admin/:id(\\d+)/release`, requireAdmin, requireStepUp, async (req, res) => {
   try {
     const row = await loadAnyById(req, res);
     if (!row) return;
@@ -276,7 +318,7 @@ router.post(`/admin/:id(\\d+)/release`, requireAdmin, async (req, res) => {
   }
 });
 
-router.delete(`/admin/:id(\\d+)`, requireAdmin, actionLimiter, async (req, res) => {
+router.delete(`/admin/:id(\\d+)`, requireAdmin, requireStepUp, actionLimiter, async (req, res) => {
   try {
     if (req.body?.confirm !== true) {
       return res.status(400).json({ error: 'Apagar é irreversível. Envie { "confirm": true } para confirmar.' });

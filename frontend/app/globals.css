@@ -1,10 +1,69 @@
 @import "tailwindcss";
 
 :root {
-  --background: #ffffff;
+  --background: #F4F7FA;
   --foreground: #171717;
 }
 
+/*
+ * Paleta oficial MozHost (baseada nos comunicados).
+ * Azul primário #0066CC (hover #0052A3), sidebar #061E45, fundo #F4F7FA, cards #FFFFFF,
+ * bordas #E2E8F0, verde de sucesso #16A34A (fundo #E8F6EC, borda #C6E7D0).
+ * Sobrescrevemos a escala do Tailwind: os tons roxos/índigo antigos passam a usar o mesmo azul.
+ */
+@theme {
+  --color-blue-50: #E6F0FA;
+  --color-blue-100: #CCE0F5;
+  --color-blue-200: #99C2EB;
+  --color-blue-300: #66A3E0;
+  --color-blue-400: #3385D6;
+  --color-blue-500: #1A75D1;
+  --color-blue-600: #0066CC;
+  --color-blue-700: #0052A3;
+  --color-blue-800: #0A2E63;
+  --color-blue-900: #061E45;
+  --color-blue-950: #061E45;
+  --color-purple-50: #E6F0FA;
+  --color-purple-100: #CCE0F5;
+  --color-purple-200: #99C2EB;
+  --color-purple-300: #66A3E0;
+  --color-purple-400: #3385D6;
+  --color-purple-500: #1A75D1;
+  --color-purple-600: #0066CC;
+  --color-purple-700: #0052A3;
+  --color-purple-800: #0A2E63;
+  --color-purple-900: #061E45;
+  --color-violet-50: #E6F0FA;
+  --color-violet-100: #CCE0F5;
+  --color-violet-200: #99C2EB;
+  --color-violet-300: #66A3E0;
+  --color-violet-400: #3385D6;
+  --color-violet-500: #1A75D1;
+  --color-violet-600: #0066CC;
+  --color-violet-700: #0052A3;
+  --color-violet-800: #0A2E63;
+  --color-violet-900: #061E45;
+  --color-indigo-50: #E6F0FA;
+  --color-indigo-100: #CCE0F5;
+  --color-indigo-200: #99C2EB;
+  --color-indigo-300: #66A3E0;
+  --color-indigo-400: #3385D6;
+  --color-indigo-500: #1A75D1;
+  --color-indigo-600: #0066CC;
+  --color-indigo-700: #0052A3;
+  --color-indigo-800: #0A2E63;
+  --color-indigo-900: #061E45;
+  --color-gray-50: #F4F7FA;
+  --color-gray-200: #E2E8F0;
+  --color-green-50: #E8F6EC;
+  --color-green-200: #C6E7D0;
+  --color-green-600: #16A34A;
+  --color-brand-navy: #061E45;
+}
+/* Degradê azul principal: banners de topo e card do plano Business. */
+@utility bg-brand-gradient {
+  background-image: linear-gradient(135deg, #061E45 0%, #0A2E63 45%, #0066CC 100%);
+}
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);

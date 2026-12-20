@@ -128,7 +128,7 @@ app.use(cors({
   },
   credentials: true,
   methods: ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS'],
-  allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With', 'X-API-Key', 'x-admin-password']
+  allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With', 'X-API-Key', 'x-admin-password', 'x-admin-token', 'X-Admin-2FA']
 }));
 
 app.options('*', (req, res) => {
@@ -136,7 +136,7 @@ app.options('*', (req, res) => {
   if (isAllowedOrigin(reqOrigin)) {
     res.header('Access-Control-Allow-Origin', reqOrigin || '');
     res.header('Access-Control-Allow-Methods', 'GET,POST,PUT,DELETE,PATCH,OPTIONS');
-    res.header('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Requested-With, X-API-Key, x-admin-password');
+    res.header('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Requested-With, X-API-Key, x-admin-password, x-admin-token, X-Admin-2FA');
     res.header('Access-Control-Allow-Credentials', 'true');
     return res.sendStatus(200);
   }
@@ -315,6 +315,8 @@ io.on('connection', async (socket) => {
 // API ROUTES
 // ============================================
 app.use('/api/auth', authRoutes);
+// Login do admin em 2 passos (senha + código do Authenticator); antes das demais rotas /api/admin.
+app.use('/api/admin', require('./routes/adminLogin'));
 app.use('/api/admin', adminRouter);
 app.use('/api/containers', containerRoutes);
 app.use('/api/whatsapp-link', whatsappLinkRoutes);
@@ -554,6 +556,7 @@ setInterval(() => {
 // Pagamentos de VPS: confirma os que ficaram pendentes e repete criações que falharam.
 const vpsPaymentService = require('./services/vpsPaymentService');
 setInterval(() => { vpsPaymentService.reconcilePending(); }, 2 * 60 * 1000);
+setInterval(() => { require('./services/domainPaymentService').reconcilePending(); }, 2 * 60 * 1000);
 setInterval(() => { vpsPaymentService.processProvisionRetries(); }, 60 * 1000);
 // Vencimento, carência, avisos de exclusão e exclusão das VPS (de hora em hora).
 const vpsLifecycle = require('./services/vpsLifecycleService');

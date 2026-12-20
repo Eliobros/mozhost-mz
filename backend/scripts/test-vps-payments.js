@@ -153,15 +153,15 @@ const daysFromNow = async (vpsId) => Number((await q('SELECT TIMESTAMPDIFF(HOUR,
     resetCalls();
     const ana = await newUser();
     r = await call('POST', '/vps/purchase', ana, { planId: 'nano', method: 'mpesa', phone: '+258 84 123 4567', name: 'meu site' });
-    assert.strictEqual(r.status, 201); assert.strictEqual(r.body.amount, 555); assert.strictEqual(r.body.status, 'processing');
+    assert.strictEqual(r.status, 201); assert.strictEqual(r.body.amount, 585); assert.strictEqual(r.body.status, 'processing');
     const payId = r.body.paymentId; const ref = r.body.referenceCode;
-    assert.ok(/^MZVPS[0-9A-F]{15}$/.test(ref) && ref.length === 20); ok('cobrança criada: 555 MT no M-Pesa, código de 20 caracteres');
-    assert.strictEqual(calls.skyRequest[0].amount, 555); assert.strictEqual(calls.skyRequest[0].msisdn, '841234567'); ok('o gateway recebeu o valor e o número normalizado');
+    assert.ok(/^MZVPS[0-9A-F]{15}$/.test(ref) && ref.length === 20); ok('cobrança criada: 585 MT no M-Pesa, código de 20 caracteres');
+    assert.strictEqual(calls.skyRequest[0].amount, 585); assert.strictEqual(calls.skyRequest[0].msisdn, '841234567'); ok('o gateway recebeu o valor e o número normalizado');
     assert.strictEqual((await vpsOf(ana)).length, 0); assert.strictEqual(calls.provision.length, 0); ok('ANTES de pagar: nenhuma VPS criada e nenhuma chamada à AWS');
     r = await call('POST', '/vps/purchase', ana, { planId: 'nano', method: 'mpesa', phone: '841234567', name: 'outra' });
     assert.strictEqual(r.status, 409); ok('segundo pedido enquanto o primeiro aguarda o PIN: 409');
 
-    gw.set(ref, { status: 'success', amount: 555, currency: 'MZN' });
+    gw.set(ref, { status: 'success', amount: 585, currency: 'MZN' });
     const hooks = await Promise.all([skyWebhook(ref), skyWebhook(ref), skyWebhook(ref)]);
     assert.ok(hooks.every((h) => h.status === 200)); ok('três webhooks simultâneos do mesmo pagamento: todos respondem 200');
     await waitFor(async () => (await payment(payId)).status === 'paid', 'pagamento pago');
@@ -284,7 +284,7 @@ const daysFromNow = async (vpsId) => Number((await q('SELECT TIMESTAMPDIFF(HOUR,
     r = await call('POST', '/vps/purchase', jair, { planId: 'nano', method: 'mpesa', phone: '841234567', name: 'aws instavel' });
     const jp = r.body.paymentId; const jref = r.body.referenceCode;
     provisionFailures = 2;
-    gw.set(jref, { status: 'success', amount: 555, currency: 'MZN' });
+    gw.set(jref, { status: 'success', amount: 585, currency: 'MZN' });
     await skyWebhook(jref);
     await waitFor(async () => (await payment(jp)).provision_attempts === 1, '1ª tentativa');
     await waitFor(async () => (await payment(jp)).next_retry_at, 'agendamento da 2ª tentativa');
@@ -306,7 +306,7 @@ const daysFromNow = async (vpsId) => Number((await q('SELECT TIMESTAMPDIFF(HOUR,
     r = await call('POST', '/vps/purchase', kati, { planId: 'nano', method: 'mpesa', phone: '841234567', name: 'aws fora do ar' });
     const kp = r.body.paymentId; const kref = r.body.referenceCode;
     provisionAlwaysFails = true;
-    gw.set(kref, { status: 'success', amount: 555, currency: 'MZN' });
+    gw.set(kref, { status: 'success', amount: 585, currency: 'MZN' });
     await skyWebhook(kref);
     await waitFor(async () => (await payment(kp)).provision_attempts === 1, 'kati 1');
     for (let i = 0; i < 2; i += 1) {
@@ -332,11 +332,11 @@ const daysFromNow = async (vpsId) => Number((await q('SELECT TIMESTAMPDIFF(HOUR,
     const lia = await newUser();
     const lv = await addVps(lia, { days: 5, name: 'renova' });
     r = await call('POST', `/vps/${lv}/renew`, lia, { method: 'mpesa', phone: '841234567' });
-    assert.strictEqual(r.status, 201); assert.strictEqual(r.body.amount, 555); assert.strictEqual(r.body.kind, 'renewal');
+    assert.strictEqual(r.status, 201); assert.strictEqual(r.body.amount, 585); assert.strictEqual(r.body.kind, 'renewal');
     const lp = r.body.paymentId; const lref = r.body.referenceCode;
-    assert.strictEqual((await payment(lp)).vps_id, lv); ok('renovação cria cobrança de 555 MT ligada à MESMA VPS');
+    assert.strictEqual((await payment(lp)).vps_id, lv); ok('renovação cria cobrança de 585 MT ligada à MESMA VPS');
     r = await call('POST', `/vps/${lv}/renew`, lia, { method: 'mpesa', phone: '841234567' }); assert.strictEqual(r.status, 409); ok('segunda renovação em aberto para a mesma VPS: 409');
-    gw.set(lref, { status: 'success', amount: 555, currency: 'MZN' });
+    gw.set(lref, { status: 'success', amount: 585, currency: 'MZN' });
     await Promise.all([skyWebhook(lref), skyWebhook(lref), skyWebhook(lref)]);
     await waitFor(async () => (await payment(lp)).status === 'paid', 'renovação paga');
     await sleep(200);
@@ -370,7 +370,7 @@ const daysFromNow = async (vpsId) => Number((await q('SELECT TIMESTAMPDIFF(HOUR,
     const qv = await addVps(quim);
     r = await call('POST', `/vps/${qv}/renew`, quim, { method: 'mpesa', phone: '841234567' });
     await q("UPDATE vps_instances SET status = 'deleted' WHERE id = ?", [qv]);
-    gw.set(r.body.referenceCode, { status: 'success', amount: 555, currency: 'MZN' });
+    gw.set(r.body.referenceCode, { status: 'success', amount: 585, currency: 'MZN' });
     await skyWebhook(r.body.referenceCode);
     await waitFor(async () => (await payment(r.body.paymentId)).status === 'refund_required', 'renovação sem VPS');
     ok('renovação paga mas a VPS já foi apagada: vai direto para "refund_required"');
@@ -379,7 +379,7 @@ const daysFromNow = async (vpsId) => Number((await q('SELECT TIMESTAMPDIFF(HOUR,
     resetCalls();
     const rita = await newUser();
     r = await call('POST', '/vps/purchase', rita, { planId: 'nano', method: 'mpesa', phone: '841234567', name: 'webhook perdido' });
-    gw.set(r.body.referenceCode, { status: 'success', amount: 555, currency: 'MZN' });
+    gw.set(r.body.referenceCode, { status: 'success', amount: 585, currency: 'MZN' });
     await q('UPDATE vps_payments SET created_at = DATE_SUB(NOW(), INTERVAL 5 MINUTE) WHERE id = ?', [r.body.paymentId]);
     await vpsPayments.reconcilePending();
     await waitFor(async () => (await payment(r.body.paymentId)).status === 'paid', 'reconciliação');

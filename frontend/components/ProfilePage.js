@@ -86,6 +86,16 @@ const ProfilePage = () => {
       if (response.ok) {
         const data = await response.json();
         const u = { ...data.user, created_at: data.user.createdAt };
+        // Plano atual: mesma fonte do menu lateral e da aba Planos (/api/billing/current).
+        try {
+          const cur = await fetch('https://api.mozhost.shop/api/billing/current', {
+            headers: { 'Authorization': `Bearer ${token}` }
+          });
+          if (cur.ok) {
+            const curData = await cur.json();
+            if (curData.current?.plan) u.plan = curData.current.plan;
+          }
+        } catch { /* mantém o plano de /auth/verify */ }
         setUser(u);
         setFormData(prev => ({
           ...prev,
@@ -241,10 +251,12 @@ const ProfilePage = () => {
   const getPlanInfo = (plan) => {
     const plans = {
       free: { name: 'Gratuito', icon: Star, color: 'text-gray-600', bg: 'bg-gray-100' },
-      basic: { name: 'Básico', icon: Zap, color: 'text-blue-600', bg: 'bg-blue-100' },
-      pro: { name: 'Pro', icon: Crown, color: 'text-blue-600', bg: 'bg-blue-100' }
+      starter: { name: 'Starter', icon: Zap, color: 'text-blue-600', bg: 'bg-blue-100' },
+      basic: { name: 'Basic', icon: Zap, color: 'text-blue-600', bg: 'bg-blue-100' },
+      pro: { name: 'Pro', icon: Crown, color: 'text-blue-600', bg: 'bg-blue-100' },
+      business: { name: 'Business', icon: Crown, color: 'text-blue-700', bg: 'bg-blue-100' }
     };
-    return plans[plan] || plans.free;
+    return plans[plan] || { ...plans.free, name: plan || 'Gratuito' };
   };
 
   if (loading) {

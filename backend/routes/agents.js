@@ -7,6 +7,7 @@
 // Autenticação: ?password=... ou header x-admin-password (padrão dos outros endpoints admin).
 // Após qualquer mutação, invalida o cache de agentes do supportBridge.
 const express = require('express');
+const adminSecurity = require('../utils/adminSecurity');
 const { body, validationResult } = require('express-validator');
 const database = require('../models/database');
 
@@ -18,7 +19,7 @@ function requireAdmin(req, res, next) {
     req.headers['x-admin-password'] ||
     req.query.password ||
     (req.body && req.body.password);
-  if (!password || password !== (process.env.ADMIN_PASSWORD || 'Cadeira33@')) {
+  if (!adminSecurity.isAdminRequest(req, password)) {
     return res.status(401).json({ error: 'Senha de administrador inválida' });
   }
   // Não deixar a senha vazar para o handler em POST/PUT via body

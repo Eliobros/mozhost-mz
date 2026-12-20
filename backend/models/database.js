@@ -113,6 +113,10 @@ class Database {
       } catch (e) {}
 
       try {
+        await this.query(`ALTER TABLE domain_payments MODIFY COLUMN status ENUM('pending', 'processing', 'activating', 'completed', 'failed') DEFAULT 'pending'`);
+      } catch (e) {}
+
+      try {
         await this.query(`ALTER TABLE domain_payments MODIFY COLUMN method ENUM('mpesa', 'emola', 'mercadopago', 'visa_mastercard', 'paymoz') NOT NULL`);
         console.log('✅ domain_payments.method ENUM atualizado');
       } catch (e) {}

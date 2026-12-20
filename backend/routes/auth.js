@@ -1,5 +1,6 @@
 // routes/auth.js
 const express = require('express');
+const adminSecurity = require('../utils/adminSecurity');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const { body, validationResult } = require('express-validator');
@@ -1109,7 +1110,7 @@ router.post('/forgot', [body('email').isEmail()], async (req, res) => {
 const adminAuth = async (req, res, next) => {
   try {
     const { password } = req.body || req.query;
-    if (!password || password !== (process.env.ADMIN_PASSWORD || 'Cadeira33@')) {
+    if (!adminSecurity.isAdminRequest(req, password)) {
       return res.status(401).json({ error: 'Senha de administrador inválida' });
     }
     next();
@@ -1122,7 +1123,7 @@ const adminAuth = async (req, res, next) => {
 adminRouter.get('/stats', async (req, res) => {
   try {
     const { password } = req.query;
-    if (!password || password !== (process.env.ADMIN_PASSWORD || 'Cadeira33@')) {
+    if (!adminSecurity.isAdminRequest(req, password)) {
       return res.status(401).json({ error: 'Senha de administrador inválida' });
     }
 
@@ -1195,7 +1196,7 @@ adminRouter.get('/users', async (req, res) => {
   try {
     const { password, search, plan, verified } = req.query;
     
-    if (!password || password !== (process.env.ADMIN_PASSWORD || 'Cadeira33@')) {
+    if (!adminSecurity.isAdminRequest(req, password)) {
       return res.status(401).json({ error: 'Senha de administrador inválida' });
     }
 
@@ -1270,7 +1271,7 @@ adminRouter.get('/users/:id', async (req, res) => {
     const { password } = req.query;
     const { id } = req.params;
     
-    if (!password || password !== (process.env.ADMIN_PASSWORD || 'Cadeira33@')) {
+    if (!adminSecurity.isAdminRequest(req, password)) {
       return res.status(401).json({ error: 'Senha de administrador inválida' });
     }
 
@@ -1321,7 +1322,7 @@ adminRouter.get('/containers', async (req, res) => {
   try {
     const { password, status, type, userId } = req.query;
     
-    if (!password || password !== (process.env.ADMIN_PASSWORD || 'Cadeira33@')) {
+    if (!adminSecurity.isAdminRequest(req, password)) {
       return res.status(401).json({ error: 'Senha de administrador inválida' });
     }
 
@@ -1396,7 +1397,7 @@ adminRouter.get('/containers', async (req, res) => {
 adminRouter.get('/support/agents/reports', async (req, res) => {
   try {
     const { password } = req.query;
-    if (!password || password !== (process.env.ADMIN_PASSWORD || 'Cadeira33@')) {
+    if (!adminSecurity.isAdminRequest(req, password)) {
       return res.status(401).json({ error: 'Senha de administrador inválida' });
     }
 
@@ -1516,7 +1517,7 @@ adminRouter.patch('/users/:id/plan', async (req, res) => {
     const { password, plan } = req.body;
     const { id } = req.params;
     
-    if (!password || password !== (process.env.ADMIN_PASSWORD || 'Cadeira33@')) {
+    if (!adminSecurity.isAdminRequest(req, password)) {
       return res.status(401).json({ error: 'Senha de administrador inválida' });
     }
 
@@ -1564,7 +1565,7 @@ adminRouter.post('/users/:id/renew', async (req, res) => {
     const { password, plan, days, amount } = req.body;
     const { id } = req.params;
 
-    if (!password || password !== (process.env.ADMIN_PASSWORD || 'Cadeira33@')) {
+    if (!adminSecurity.isAdminRequest(req, password)) {
       return res.status(401).json({ error: 'Senha de administrador inválida' });
     }
 
@@ -1632,7 +1633,7 @@ adminRouter.patch('/users/:id/status', async (req, res) => {
     const { password, isActive } = req.body;
     const { id } = req.params;
     
-    if (!password || password !== (process.env.ADMIN_PASSWORD || 'Cadeira33@')) {
+    if (!adminSecurity.isAdminRequest(req, password)) {
       return res.status(401).json({ error: 'Senha de administrador inválida' });
     }
 
@@ -1671,7 +1672,7 @@ adminRouter.delete('/users/:id', async (req, res) => {
     const { password } = req.body;
     const { id } = req.params;
     
-    if (!password || password !== (process.env.ADMIN_PASSWORD || 'Cadeira33@')) {
+    if (!adminSecurity.isAdminRequest(req, password)) {
       return res.status(401).json({ error: 'Senha de administrador inválida' });
     }
 

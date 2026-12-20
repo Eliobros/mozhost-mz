@@ -161,7 +161,7 @@ const notes = async (uid, like) => Number((await q('SELECT COUNT(*) AS n FROM no
 
     const gil = await newUser();
     const renewing = await addVps(gil, { status: 'grace', graceHours: -2, warnedHoursAgo: 30 });
-    await q("INSERT INTO vps_payments (user_id, vps_id, kind, plan_id, bundle_id, amount, method, reference_code, status) VALUES (?, ?, 'renewal', 'nano', 'nano_3_0', 555, 'mpesa', ?, 'processing')", [gil.id, renewing.id, `RENEW${Date.now()}`]);
+    await q("INSERT INTO vps_payments (user_id, vps_id, kind, plan_id, bundle_id, amount, method, reference_code, status) VALUES (?, ?, 'renewal', 'nano', 'nano_3_0', 585, 'mpesa', ?, 'processing')", [gil.id, renewing.id, `RENEW${Date.now()}`]);
     reset(); await lifecycle.deleteDue();
     assert.strictEqual((await vps(renewing.id)).status, 'grace'); assert.strictEqual(log.del.length, 0); ok('renovação em andamento (pagamento aberto): NÃO apaga');
     await q("UPDATE vps_payments SET status = 'failed' WHERE vps_id = ?", [renewing.id]);

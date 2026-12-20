@@ -3,11 +3,23 @@ export const API = (process.env.NEXT_PUBLIC_API_URL || 'https://api.mozhost.shop
 
 const token = () => (typeof window !== 'undefined' ? localStorage.getItem('mozhost_token') : '');
 
-/** Chama /api/vps<path>. Em erro lança Error com .status, .code e a mensagem do servidor. */
-export async function api(path, { method = 'GET', body } = {}) {
+// Step-up 2FA do admin (token de 15 min, só em memória).
+let stepUp = { token: '', exp: 0 };
+let stepUpRequester = null;
+/** O painel admin registra uma função que pede o código ao usuário e chama submitStepUp. */
+export const setStepUpRequester = (fn) => { stepUpRequester = fn; };
+export const clearStepUp = () => { stepUp = { token: '', exp: 0 }; };
+/** Troca o código de 6 dígitos do Authenticator por um token de step-up. */
+export async function submitStepUp(code) {
+  const data = await rawRequest('/admin/2fa', { method: 'POST', body: { code } });
+  stepUp = { token: data.token, exp: Date.now() + (data.expiresIn || 900) * 1000 - 5000 };
+}
+async function rawRequest(path, { method = 'GET', body } = {}) {
+  const headers = { Authorization: `Bearer ${token()}`, 'Content-Type': 'application/json' };
+  if (stepUp.token && Date.now() < stepUp.exp) headers['X-Admin-2FA'] = stepUp.token;
   const res = await fetch(`${API}/api/vps${path}`, {
     method,
-    headers: { Authorization: `Bearer ${token()}`, 'Content-Type': 'application/json' },
+    headers,
     body: body === undefined ? undefined : JSON.stringify(body)
   });
   let data = null;
@@ -20,7 +32,19 @@ export async function api(path, { method = 'GET', body } = {}) {
   }
   return data;
 }
-
+/** Chama /api/vps<path>. Em erro lança Error com .status, .code e a mensagem do servidor. */
+export async function api(path, opts = {}) {
+  try {
+    return await rawRequest(path, opts);
+  } catch (e) {
+    if (e.code === 'ADMIN_2FA_REQUIRED' && stepUpRequester) {
+      clearStepUp();
+      await stepUpRequester(); // lança se o usuário cancelar
+      return rawRequest(path, opts);
+    }
+    throw e;
+  }
+}
 /**
  * Baixa a chave .pem (UMA vez). Devolve o nome do arquivo.
  * O servidor só apaga a chave quando o download termina; se falhar aqui, pode tentar de novo.

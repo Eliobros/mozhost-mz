@@ -115,8 +115,8 @@ global.setInterval = (fn, ms, ...rest) => realSetInterval(fn, ms >= 20000 ? 10 *
 
 // ---------- 3) Backend falso ----------
 const PLANS = [
-  { id: 'nano', name: 'VPS Nano', bundleId: 'nano_3_0', vcpu: 2, ramGb: 0.5, diskGb: 20, transferGb: 1024, price_by_method: { mpesa: 555, emola: 585, visa_mastercard: 585 } },
-  { id: 'micro', name: 'VPS Micro', bundleId: 'micro_3_0', vcpu: 2, ramGb: 1, diskGb: 40, transferGb: 2048, price_by_method: { mpesa: 715, emola: 750, visa_mastercard: 750 } }
+  { id: 'nano', name: 'VPS Nano', bundleId: 'nano_3_0', vcpu: 2, ramGb: 0.5, diskGb: 20, transferGb: 1024, price_by_method: { mpesa: 585, emola: 585, visa_mastercard: 585 } },
+  { id: 'micro', name: 'VPS Micro', bundleId: 'micro_3_0', vcpu: 2, ramGb: 1, diskGb: 40, transferGb: 2048, price_by_method: { mpesa: 750, emola: 750, visa_mastercard: 750 } }
 ];
 const RULES = { periodDays: 30, graceDays: 3, maxPerUser: 2 };
 const future = (days) => new Date(Date.now() + days * 86400000).toISOString();
@@ -145,11 +145,16 @@ global.fetch = async (url, opts = {}) => {
   const p = u.pathname.replace('/api/vps', '') || '/';
   const method = opts.method || 'GET';
   const body = opts.body ? JSON.parse(opts.body) : undefined;
-  db.calls.push({ method, path: p + u.search, body, auth: opts.headers?.Authorization });
+  db.calls.push({ method, path: p + u.search, body, auth: opts.headers?.Authorization, stepUp: opts.headers?.['X-Admin-2FA'] });
   let m;
   if (method === 'GET' && p === '/plans') return json(200, { success: true, plans: PLANS, rules: RULES });
   if (method === 'GET' && p === '/') return json(200, { success: true, vps: db.vps });
   if (p.startsWith('/admin')) {
+    if (method === 'POST' && p === '/admin/2fa') {
+      if (body.code !== '123456') return json(401, { error: 'Código inválido.' });
+      return json(200, { success: true, token: 'stepup-tok', expiresIn: 900 });
+    }
+    if (db.mfa && method !== 'GET' && opts.headers?.['X-Admin-2FA'] !== 'stepup-tok') return json(403, { error: 'Confirme com o Authenticator.', code: 'ADMIN_2FA_REQUIRED' });
     if (!db.admin) return json(403, { error: 'Apenas administradores' });
     if (method === 'GET' && p === '/admin/all') return json(200, { success: true, vps: u.searchParams.get('status') === '__check__' ? [] : db.adminRows });
     if (method === 'GET' && p === '/admin/payments') return json(200, { success: true, payments: db.refunds });
@@ -283,7 +288,7 @@ async function test(name, fn) {
       fireEvent.click(within(d).getByRole('button', { name: /VPS Micro/ }));
       fireEvent.change(within(d).getByLabelText('Nome da VPS'), { target: { value: 'meu servidor' } });
       const pay = within(d).getByRole('button', { name: /^Pagar/ });
-      assert.ok(pay.disabled); assert.match(pay.textContent, /715/);
+      assert.ok(pay.disabled); assert.match(pay.textContent, /750/);
       fireEvent.change(within(d).getByLabelText('Número de telefone'), { target: { value: '861234567' } });
       assert.ok(within(d).getByText(/M-Pesa aceita apenas números 84 ou 85/)); assert.ok(pay.disabled);
       fireEvent.change(within(d).getByLabelText('Número de telefone'), { target: { value: '84 123 4567abc' } });
@@ -451,7 +456,7 @@ async function test(name, fn) {
       await screen.findByRole('heading', { name: 'site' });
       fireEvent.click(within(screen.getByTestId('vps-1')).getByRole('button', { name: /Renovar/ }));
       const d = dialog('Renovar VPS');
-      assert.match(d.textContent, /soma 30 dias/); assert.match(within(d).getByRole('button', { name: /^Renovar por/ }).textContent, /715/);
+      assert.match(d.textContent, /soma 30 dias/); assert.match(within(d).getByRole('button', { name: /^Renovar por/ }).textContent, /750/);
       fireEvent.click(within(d).getByRole('button', { name: /e-Mola/ }));
       assert.match(within(d).getByRole('button', { name: /^Renovar por/ }).textContent, /750/);
       fireEvent.click(within(d).getByRole('button', { name: /M-Pesa/ }));
@@ -530,9 +535,32 @@ async function test(name, fn) {
       assert.deepStrictEqual(callsTo('DELETE', '/admin/10')[0].body, { confirm: true });
     });
 
+    await test('administração com 2FA: ação destrutiva pede código, repete a ação e reaproveita o step-up', async () => {
+      db.admin = true; db.mfa = true;
+      db.vps = [mkVps({ id: 1, name: 'minha' })];
+      db.adminRows = [mkVps({ id: 10, name: 'cliente-vps', username: 'ana', email: 'ana@x.com' }), mkVps({ id: 11, name: 'abusiva', status: 'stopped', liveState: 'stopped', blockedBySupport: true, username: 'bruno', email: 'b@x.com' })];
+      open();
+      const panel = await screen.findByLabelText('Administração de VPS');
+      await within(panel).findByText(/ana@x.com/);
+      fireEvent.click(within(within(panel).getByTestId('admin-vps-11')).getByRole('button', { name: /Liberar/ }));
+      const dialog = await screen.findByRole('dialog', { name: /Authenticator/ });
+      const input = within(dialog).getByLabelText('Código de 6 dígitos');
+      fireEvent.change(input, { target: { value: '000000' } });
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Confirmar' }));
+      await within(dialog).findByText('Código inválido.');
+      assert.strictEqual(callsTo('POST', '/admin/11/release').filter((c) => c.stepUp).length, 0);
+      fireEvent.change(input, { target: { value: '123456' } });
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Confirmar' }));
+      await waitFor(() => assert.strictEqual(callsTo('POST', '/admin/11/release').filter((c) => c.stepUp === 'stepup-tok').length, 1));
+      await waitFor(() => assert.strictEqual(screen.queryByRole('dialog', { name: /Authenticator/ }), null));
+      // segunda ação: já tem step-up, não pede de novo
+      fireEvent.click(within(within(panel).getByTestId('admin-vps-11')).getByRole('button', { name: /Liberar/ }));
+      await waitFor(() => assert.strictEqual(callsTo('POST', '/admin/11/release').filter((c) => c.stepUp === 'stepup-tok').length, 2));
+      assert.strictEqual(callsTo('POST', '/admin/2fa').length, 2);
+    });
     await test('administração: reembolsos pendentes, marcar como reembolsado, órfãos e rotina manual', async () => {
       db.admin = true;
-      db.refunds = [{ id: 31, amount: 555, method: 'mpesa', kind: 'new', username: 'carla', email: 'c@x.com', reference_code: 'MZVPSABC', last_error: 'AWS falhou', paid_at: future(-1), created_at: future(-1) }];
+      db.refunds = [{ id: 31, amount: 585, method: 'mpesa', kind: 'new', username: 'carla', email: 'c@x.com', reference_code: 'MZVPSABC', last_error: 'AWS falhou', paid_at: future(-1), created_at: future(-1) }];
       db.orphans = { ...db.orphans, orphans: [{ awsName: 'mozhost-vps-99-zzzz', state: 'running', reason: 'not_in_db' }], orphanStaticIps: [{ staticIpName: 'mozhost-ip-99-zzzz', ip: '1.2.3.4', isAttached: false }] };
       open();
       const panel = await screen.findByLabelText('Administração de VPS');
