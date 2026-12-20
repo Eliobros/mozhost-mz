@@ -519,6 +519,7 @@ setInterval(() => {
 // Pagamentos de VPS: confirma os que ficaram pendentes e repete criações que falharam.
 const vpsPaymentService = require('./services/vpsPaymentService');
 setInterval(() => { vpsPaymentService.reconcilePending(); }, 2 * 60 * 1000);
+setInterval(() => { require('./services/domainPaymentService').reconcilePending(); }, 2 * 60 * 1000);
 setInterval(() => { vpsPaymentService.processProvisionRetries(); }, 60 * 1000);
 // Vencimento, carência, avisos de exclusão e exclusão das VPS (de hora em hora).
 const vpsLifecycle = require('./services/vpsLifecycleService');

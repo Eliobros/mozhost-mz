@@ -12,7 +12,6 @@ import {
 import CorporateEmailManager from '@/components/CorporateEmailManager';
 
 const API = 'https://api.mozhost.shop';
-const ALAUDA_API_URL = 'https://alauda-api.mozhost.shop';
 
 // ===== HELPERS =====
 const hdrs = () => {
@@ -26,29 +25,65 @@ const POPULAR_TLDS = ['.com', '.net', '.org', '.io', '.dev', '.app', '.co', '.mz
 
 // ===== CURRENCY HELPERS =====
 const DEFAULT_RATE = parseFloat(process.env.NEXT_PUBLIC_USD_TO_MT || '64') || 64;
-
-function formatMZN(usd, rate) {
-  const mzn = Math.ceil(parseFloat(usd) * rate);
+// SkyWallet (M-Pesa) e Debito Pay (e-Mola e cartão) retêm 8%: o preço em MT é
+// USD x câmbio / (1 - 8%), igual ao calculado e cobrado pelo backend.
+const DEFAULT_FEE = 0.08;
+function grossMzn(usd, rate, fee = DEFAULT_FEE) {
+  const cents = Math.round(parseFloat(usd) * 100) / 100;
+  return Math.ceil((cents * rate) / (1 - fee) - 1e-9);
+}
+function formatMZN(usd, rate, fee = DEFAULT_FEE) {
   return new Intl.NumberFormat('pt-MZ', {
     style: 'currency',
     currency: 'MZN',
     maximumFractionDigits: 0,
-  }).format(mzn);
+  }).format(grossMzn(usd, rate, fee));
 }
-
-function useExchangeRate() {
-  const [rate, setRate] = useState(DEFAULT_RATE);
-
+// Câmbio e taxa vêm do backend (mesmos valores usados na cobrança).
+function usePricing() {
+  const [pricing, setPricing] = useState({ rate: DEFAULT_RATE, fee: DEFAULT_FEE });
   useEffect(() => {
-    fetch('/api/exchange-rate')
+    const token = typeof window !== 'undefined' ? localStorage.getItem('mozhost_token') : '';
+    fetch('https://api.mozhost.shop/api/registrar/pricing', { headers: { Authorization: `Bearer ${token}` } })
       .then(r => r.json())
-      .then(d => { if (d.rate) setRate(d.rate); })
+      .then(d => { if (d.usd_to_mt) setPricing({ rate: d.usd_to_mt, fee: d.gateway_fee_rate ?? DEFAULT_FEE }); })
       .catch(() => {});
   }, []);
-
-  return rate;
+  return pricing;
 }
-
+// Seletor de método: M-Pesa (SkyWallet), e-Mola e Cartão (Debito Pay).
+const PAY_METHODS = [
+  { id: 'mpesa', name: 'M-Pesa', desc: '84/85', active: 'border-green-500 bg-green-50', icon: '🟢' },
+  { id: 'emola', name: 'e-Mola', desc: '86/87', active: 'border-blue-500 bg-blue-50', icon: '🔵' },
+  { id: 'visa_mastercard', name: 'Cartão', desc: 'Visa/Mastercard', active: 'border-cyan-500 bg-cyan-50', icon: '💳' }
+];
+const isMobileMethod = (m) => m === 'mpesa' || m === 'emola';
+function PayMethodPicker({ value, onChange, compact }) {
+  return (
+    <div className="grid grid-cols-3 gap-2 mb-3" role="radiogroup" aria-label="Método de pagamento">
+      {PAY_METHODS.map(m => (
+        <button key={m.id} type="button" role="radio" aria-checked={value === m.id} onClick={() => onChange(m.id)}
+          className={`flex flex-col items-center ${compact ? 'py-2.5' : 'py-3'} px-2 rounded-xl border-2 transition-all text-center ${
+            value === m.id ? m.active : 'border-gray-200 hover:border-gray-300'
+          }`}>
+          <span className="text-lg mb-0.5">{m.icon}</span>
+          <span className="text-xs font-semibold">{m.name}</span>
+          <span className="text-[10px] text-gray-400">{m.desc}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+function CardNotice() {
+  return (
+    <div className="bg-blue-50 border border-blue-200 rounded-lg p-3 mb-4">
+      <p className="text-xs text-blue-700 flex items-start gap-2">
+        <Info className="w-4 h-4 flex-shrink-0 mt-0.5" />
+        <span>Será redirecionado para a página segura de pagamento com cartão Visa/Mastercard. Na fatura aparece EASYHOST.</span>
+      </p>
+    </div>
+  );
+}
 // ===== STATUS CONFIG =====
 const stCfg = (s) => ({
   pending: { icon: Clock, color: 'text-yellow-500', bg: 'bg-yellow-50 border-yellow-200', text: 'Pendente', dot: 'bg-yellow-400' },
@@ -125,7 +160,7 @@ function ConfirmModal({ title, message, confirmText = 'Confirmar', cancelText = 
 
 // ===== MAIN PAGE =====
 export default function DomainsPage() {
-  const exchangeRate = useExchangeRate(); // ← taxa USD→MZN
+  const { rate: exchangeRate, fee: gatewayFee } = usePricing(); // ← câmbio e taxa do backend
 
   const [activeTab, setActiveTab] = useState('mydomains');
   const [domains, setDomains] = useState([]);
@@ -356,31 +391,16 @@ const [transferProcessing, setTransferProcessing] = useState(false);
 
   // ===== DOMAIN PAYMENT =====
   const submitDomainPaymentWithRegistrant = async (action, domain, cost, years, registrant) => {
-  if ((payMethod === 'mpesa' || payMethod === 'emola') && payPhone.length !== 9) {
+  if (isMobileMethod(payMethod) && payPhone.length !== 9) {
     showToast('Digite um número válido com 9 dígitos', 'error'); return;
   }
   setPayProcessing(true);
   try {
-    let transactionId = null;
-    if (payMethod === 'mpesa' || payMethod === 'emola') {
-      const endpoint = payMethod === 'mpesa' ? 'mpesa' : 'emola';
-      const alaudaRes = await fetch(`${ALAUDA_API_URL}/api/payment/${endpoint}`, {
-        method: 'POST',
-        headers: { 'X-API-Key': `${process.env.NEXT_PUBLIC_ALAUDA_API_KEY || ''}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          valor: Math.ceil(parseFloat(cost) * exchangeRate).toString(),
-          numero_celular: payPhone,
-          usuario_id: (JSON.parse(localStorage.getItem('mozhost_user') || '{}').id || 'guest').toString()
-        })
-      });
-      const ad = await alaudaRes.json();
-      transactionId = ad?.data?.payment?.transaction_id || ad?.transaction_id;
-    }
+    // O preço é calculado pelo servidor (Dynadot + taxa do gateway); não enviamos valor.
     const body = {
-      domain, action, cost, method: payMethod, years: years || 1,
+      domain, action, method: payMethod, years: years || 1,
       ...registrant,
-      ...(payMethod !== 'mercadopago' ? { phone: payPhone } : {}),
-      ...(transactionId ? { transaction_id: transactionId } : {})
+      ...(isMobileMethod(payMethod) ? { phone: payPhone } : {})
     };
     const res = await fetch(`${API}/api/registrar/pay`, { method: 'POST', headers: hdrs(), body: JSON.stringify(body) });
     const data = await res.json();
@@ -579,27 +599,10 @@ const submitTransferIn = async () => {
       setTransferProcessing(false);
       return;
     }
-    const realCost = checkData.transfer_price || checkData.registration_price;
 
-    let transactionId = null;
-    if (payMethod === 'mpesa' || payMethod === 'emola') {
-      const endpoint = payMethod === 'mpesa' ? 'mpesa' : 'emola';
-      const alaudaRes = await fetch(`${ALAUDA_API_URL}/api/payment/${endpoint}`, {
-        method: 'POST',
-        headers: { 'X-API-Key': `${process.env.NEXT_PUBLIC_ALAUDA_API_KEY || ''}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          valor: Math.ceil(realCost * exchangeRate).toString(),
-          numero_celular: payPhone,
-          usuario_id: (JSON.parse(localStorage.getItem('mozhost_user') || '{}').id || 'guest').toString()
-        })
-      });
-      const ad = await alaudaRes.json();
-      transactionId = ad?.data?.payment?.transaction_id || ad?.transaction_id;
-    }
     const body = {
-      ...transferForm, cost: realCost, method: payMethod, years: 1, ...registrantForm,
-      ...(payMethod !== 'mercadopago' ? { phone: payPhone } : {}),
-      ...(transactionId ? { transaction_id: transactionId } : {})
+      ...transferForm, method: payMethod, years: 1, ...registrantForm,
+      ...(isMobileMethod(payMethod) ? { phone: payPhone } : {})
     };
     const res = await fetch(`${API}/api/registrar/transfer/in`, { method: 'POST', headers: hdrs(), body: JSON.stringify(body) });
     const data = await res.json();
@@ -713,7 +716,7 @@ const submitTransferOut = async () => {
       <div className="max-w-6xl mx-auto">
 
         {/* Header */}
-        <div className="bg-gradient-to-r from-blue-600 to-indigo-600 rounded-xl shadow-lg p-5 sm:p-8 mb-4 sm:mb-6 text-white">
+        <div className="bg-brand-gradient rounded-xl shadow-lg p-5 sm:p-8 mb-4 sm:mb-6 text-white">
           <div className="flex items-center gap-3 sm:gap-4">
             <div className="w-12 h-12 sm:w-14 sm:h-14 bg-white/20 rounded-xl flex items-center justify-center backdrop-blur-sm">
               <Globe className="w-6 h-6 sm:w-7 sm:h-7" />
@@ -857,7 +860,7 @@ const submitTransferOut = async () => {
                               </span>
                               <span className="flex items-center gap-1">
                                 <Calendar className="w-3.5 h-3.5" />
-                                {new Date(d.created_at).toLocaleDateString('pt-BR')}
+                                Adicionado em {new Date(d.created_at).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric' })}
                               </span>
                             </div>
                           </div>
@@ -1019,7 +1022,7 @@ const submitTransferOut = async () => {
                             {result.renewal_price && (
                               <span className="text-xs text-gray-400">
                                 {/* ← RENOVAÇÃO EM MZN */}
-                                Renovação: {formatMZN(result.renewal_price, exchangeRate)}/ano
+                                Renovação: {formatMZN(result.renewal_price, exchangeRate, gatewayFee)}/ano
                               </span>
                             )}
                           </div>
@@ -1031,12 +1034,12 @@ const submitTransferOut = async () => {
                             {/* ← PREÇO EM MZN */}
                             <div className="text-right">
                               <div className="text-xl font-bold text-gray-900">
-                                {formatMZN(result.price, exchangeRate)}
+                                {formatMZN(result.price, exchangeRate, gatewayFee)}
                               </div>
                               <div className="text-xs text-gray-400">~${result.price} USD</div>
                               {result.regular_price && result.regular_price !== result.price && (
                                 <div className="text-xs text-gray-400 line-through">
-                                  {formatMZN(result.regular_price, exchangeRate)}
+                                  {formatMZN(result.regular_price, exchangeRate, gatewayFee)}
                                 </div>
                               )}
                             </div>
@@ -1524,14 +1527,14 @@ const submitTransferOut = async () => {
                       )}
                       {showBuyModal.renewal_price && (
                         <span className="text-xs text-gray-500">
-                          Renovação: {formatMZN(showBuyModal.renewal_price, exchangeRate)}/ano
+                          Renovação: {formatMZN(showBuyModal.renewal_price, exchangeRate, gatewayFee)}/ano
                         </span>
                       )}
                     </div>
                   </div>
                   <div className="text-right">
                     <p className="text-2xl font-bold text-gray-900">
-                      {formatMZN(showBuyModal.price, exchangeRate)}
+                      {formatMZN(showBuyModal.price, exchangeRate, gatewayFee)}
                     </p>
                     <p className="text-xs text-gray-400">~${showBuyModal.price} USD · por ano</p>
                   </div>
@@ -1618,43 +1621,34 @@ const submitTransferOut = async () => {
       <p className="text-xs font-bold text-gray-500 uppercase">Resumo da Compra</p>
       <div className="flex justify-between mt-2">
         <span className="text-sm font-medium">{showBuyModal.domain}</span>
-        <span className="text-sm font-bold text-blue-600">{showBuyModal.price} MT</span>
+        <span className="text-sm font-bold text-blue-600">{formatMZN(showBuyModal.price, exchangeRate, gatewayFee)}</span>
       </div>
+      <p className="text-[11px] text-gray-400 mt-1">~${Number(showBuyModal.price).toFixed(2)} USD, taxa do meio de pagamento incluída</p>
     </div>
-
     <div>
       <label className="block text-xs font-medium text-gray-700 mb-2">Método de Pagamento</label>
-      <div className="grid grid-cols-2 gap-2">
-        <button 
-          onClick={() => setPayMethod('mpesa')}
-          className={`p-2 border rounded-lg text-sm ${payMethod === 'mpesa' ? 'border-green-500 bg-green-50' : ''}`}
-        >
-          M-Pesa
-        </button>
-        <button 
-          onClick={() => setPayMethod('emola')}
-          className={`p-2 border rounded-lg text-sm ${payMethod === 'emola' ? 'border-blue-500 bg-blue-50' : ''}`}
-        >
-          e-Mola
-        </button>
-      </div>
+      <PayMethodPicker value={payMethod} onChange={(m) => { setPayMethod(m); setPayPhoneError(''); }} compact />
     </div>
-
-    {(payMethod === 'mpesa' || payMethod === 'emola') && (
-      <input 
-        type="tel" 
-        placeholder="84/86/87..." 
-        value={payPhone} 
-        onChange={e => setPayPhone(e.target.value)}
-        className="w-full px-3 py-2 border rounded-lg text-sm"
-      />
+    {isMobileMethod(payMethod) && (
+      <div>
+        <input
+          type="tel"
+          placeholder={payMethod === 'mpesa' ? '841234567' : '861234567'}
+          value={payPhone}
+          onChange={e => handlePayPhoneChange(e.target.value)}
+          maxLength={9}
+          className="w-full px-3 py-2 border rounded-lg text-sm"
+        />
+        {payPhoneError && <p className="text-xs text-red-600 mt-1">{payPhoneError}</p>}
+      </div>
     )}
+    {payMethod === 'visa_mastercard' && <CardNotice />}
 
     <div className="flex gap-3 pt-2">
       <button onClick={() => setPayStep(2)} className="flex-1 py-2 text-sm border rounded-lg">Voltar</button>
       <button 
         onClick={buyDomain} // <--- Agora este botão chama a função com todos os dados
-        disabled={payProcessing || (payMethod !== 'mercadopago' && payPhone.length !== 9)}
+        disabled={payProcessing || (isMobileMethod(payMethod) && (payPhone.length !== 9 || !!payPhoneError))}
         className="flex-1 py-2 bg-green-600 text-white rounded-lg font-bold text-sm"
       >
         {payProcessing ? 'Processando...' : 'Finalizar e Pagar'}
@@ -1690,7 +1684,7 @@ const submitTransferOut = async () => {
                   ) : (showRenewModal.renewal_price || showRenewModal.price) ? (
                     <div className="text-right">
                       <p className="text-xl font-bold text-gray-900">
-                        {formatMZN((showRenewModal.renewal_price || showRenewModal.price) * renewYears, exchangeRate)}
+                        {formatMZN((showRenewModal.renewal_price || showRenewModal.price) * renewYears, exchangeRate, gatewayFee)}
                       </p>
                       <p className="text-xs text-gray-400">
                         ~${((showRenewModal.renewal_price || showRenewModal.price) * renewYears).toFixed(2)} USD
@@ -1740,24 +1734,8 @@ const submitTransferOut = async () => {
                 <>
                   <div className="mb-4">
                     <label className="block text-sm font-semibold text-gray-700 mb-2">Método de Pagamento</label>
-                    <div className="grid grid-cols-3 gap-2">
-                      {[
-                        { id: 'mpesa', name: 'M-Pesa', desc: '84/85', active: 'border-green-500 bg-green-50', icon: '🟢' },
-                        { id: 'emola', name: 'e-Mola', desc: '86/87', active: 'border-blue-500 bg-blue-50', icon: '🔵' },
-                        { id: 'mercadopago', name: 'MercadoPago', desc: 'Cartão/PIX', active: 'border-cyan-500 bg-cyan-50', icon: '💳' }
-                      ].map(m => (
-                        <button key={m.id} onClick={() => { setPayMethod(m.id); setPayPhoneError(''); }}
-                          className={`flex flex-col items-center py-3 px-2 rounded-xl border-2 transition-all text-center ${
-                            payMethod === m.id ? m.active : 'border-gray-200 hover:border-gray-300'
-                          }`}>
-                          <span className="text-lg mb-0.5">{m.icon}</span>
-                          <span className="text-xs font-semibold">{m.name}</span>
-                          <span className="text-[10px] text-gray-400">{m.desc}</span>
-                        </button>
-                      ))}
-                    </div>
+                    <PayMethodPicker value={payMethod} onChange={(m) => { setPayMethod(m); setPayPhoneError(''); }} />
                   </div>
-
                   {(payMethod === 'mpesa' || payMethod === 'emola') && (
                     <div className="mb-4">
                       <label className="block text-sm font-semibold text-gray-700 mb-1">Número de Telefone</label>
@@ -1782,15 +1760,7 @@ const submitTransferOut = async () => {
                     </div>
                   )}
 
-                  {payMethod === 'mercadopago' && (
-                    <div className="bg-blue-50 border border-blue-200 rounded-lg p-3 mb-4">
-                      <p className="text-xs text-blue-700 flex items-start gap-2">
-                        <Info className="w-4 h-4 flex-shrink-0 mt-0.5" />
-                        <span>Será redirecionado para o MercadoPago para pagar com cartão ou PIX.</span>
-                      </p>
-                    </div>
-                  )}
-
+                  {payMethod === 'visa_mastercard' && <CardNotice />}
                   <div className="flex gap-3">
                     <button onClick={() => setPayStep(1)}
                       className="px-4 py-2.5 border rounded-lg text-gray-700 hover:bg-gray-50 text-sm">Voltar</button>
@@ -1843,7 +1813,7 @@ const submitTransferOut = async () => {
                 <div className="flex justify-between text-sm">
                   <span className="text-gray-500">Valor cobrado</span>
                   <span className="font-bold text-gray-900">
-                    {payResult.currency === 'BRL' ? 'R$' : 'MT'} {parseFloat(payResult.amount).toFixed(0)}
+                    MT {parseFloat(payResult.amount).toFixed(0)}
                   </span>
                 </div>
                 <div className="flex justify-between text-sm">
@@ -1873,7 +1843,7 @@ const submitTransferOut = async () => {
               {payResult.payment_url && (
                 <a href={payResult.payment_url} target="_blank" rel="noopener noreferrer"
                   className="w-full mb-4 inline-flex items-center justify-center gap-2 px-4 py-3 bg-cyan-600 text-white rounded-xl hover:bg-cyan-700 text-sm font-medium">
-                  <ExternalLink className="w-4 h-4" /> Abrir MercadoPago
+                  <ExternalLink className="w-4 h-4" /> Abrir página de pagamento
                 </a>
               )}
 
@@ -1996,20 +1966,7 @@ const submitTransferOut = async () => {
           </div>
 
           <p className="text-xs font-semibold text-gray-700 mb-2">Pagamento</p>
-          <div className="grid grid-cols-3 gap-2 mb-3">
-            {[
-              { id: 'mpesa', name: 'M-Pesa', desc: '84/85', active: 'border-green-500 bg-green-50', icon: '🟢' },
-              { id: 'emola', name: 'e-Mola', desc: '86/87', active: 'border-blue-500 bg-blue-50', icon: '🔵' },
-              { id: 'mercadopago', name: 'MercadoPago', desc: 'Cartão/PIX', active: 'border-cyan-500 bg-cyan-50', icon: '💳' }
-            ].map(m => (
-              <button key={m.id} onClick={() => { setPayMethod(m.id); setPayPhoneError(''); }}
-                className={`flex flex-col items-center py-2.5 px-2 rounded-xl border-2 transition-all text-center ${payMethod === m.id ? m.active : 'border-gray-200 hover:border-gray-300'}`}>
-                <span className="text-base mb-0.5">{m.icon}</span>
-                <span className="text-xs font-semibold">{m.name}</span>
-                <span className="text-[10px] text-gray-400">{m.desc}</span>
-              </button>
-            ))}
-          </div>
+          <PayMethodPicker value={payMethod} onChange={(m) => { setPayMethod(m); setPayPhoneError(''); }} compact />
           {(payMethod === 'mpesa' || payMethod === 'emola') && (
             <div className="mb-4">
               <input type="tel" placeholder={payMethod === 'mpesa' ? '841234567' : '861234567'}

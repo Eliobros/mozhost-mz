@@ -40,9 +40,9 @@ const PLANS = [
     id: 'starter',
     name: 'Starter',
     price_mt: 150,
-    // Preço cobrado por método. M-Pesa absorve a taxa de saque (3%); e-Mola e cartão
-    // repassam a taxa da Debito Pay (8%) ao cliente.
-    price_by_method: { mpesa: 150, emola: 165, visa_mastercard: 165 },
+    // Preço cobrado por método. SkyWallet (M-Pesa: 3% + 5%) e Debito Pay (e-Mola e cartão)
+    // retêm 8% em todos os métodos, repassados ao cliente: o líquido cobre o preço do plano.
+    price_by_method: { mpesa: 165, emola: 165, visa_mastercard: 165 },
     price_brl: 15,
     period: 'month',
     max_containers: 3,
@@ -54,9 +54,9 @@ const PLANS = [
     id: 'basic',
     name: 'Basic',
     price_mt: 350,
-    // Preço cobrado por método. M-Pesa absorve a taxa de saque (3%); e-Mola e cartão
-    // repassam a taxa da Debito Pay (8%) ao cliente.
-    price_by_method: { mpesa: 350, emola: 385, visa_mastercard: 385 },
+    // Preço cobrado por método. SkyWallet (M-Pesa: 3% + 5%) e Debito Pay (e-Mola e cartão)
+    // retêm 8% em todos os métodos, repassados ao cliente: o líquido cobre o preço do plano.
+    price_by_method: { mpesa: 385, emola: 385, visa_mastercard: 385 },
     price_brl: 35,
     period: 'month',
     max_containers: 5,
@@ -69,9 +69,9 @@ const PLANS = [
     id: 'pro',
     name: 'Pro',
     price_mt: 700,
-    // Preço cobrado por método. M-Pesa absorve a taxa de saque (3%); e-Mola e cartão
-    // repassam a taxa da Debito Pay (8%) ao cliente.
-    price_by_method: { mpesa: 700, emola: 765, visa_mastercard: 765 },
+    // Preço cobrado por método. SkyWallet (M-Pesa: 3% + 5%) e Debito Pay (e-Mola e cartão)
+    // retêm 8% em todos os métodos, repassados ao cliente: o líquido cobre o preço do plano.
+    price_by_method: { mpesa: 765, emola: 765, visa_mastercard: 765 },
     price_brl: 70,
     period: 'month',
     max_containers: 10,
@@ -83,9 +83,9 @@ const PLANS = [
     id: 'business',
     name: 'Business',
     price_mt: 1500,
-    // Preço cobrado por método. M-Pesa absorve a taxa de saque (3%); e-Mola e cartão
-    // repassam a taxa da Debito Pay (8%) ao cliente.
-    price_by_method: { mpesa: 1500, emola: 1635, visa_mastercard: 1635 },
+    // Preço cobrado por método. SkyWallet (M-Pesa: 3% + 5%) e Debito Pay (e-Mola e cartão)
+    // retêm 8% em todos os métodos, repassados ao cliente: o líquido cobre o preço do plano.
+    price_by_method: { mpesa: 1635, emola: 1635, visa_mastercard: 1635 },
     price_brl: 150,
     period: 'month',
     max_containers: 25,
@@ -374,8 +374,10 @@ router.post('/webhook/skywallet', async (req, res) => {
       const remote = await skywallet.getStatus(orderId);
       await applyRemoteStatus(billings[0], remote);
     } else {
-      // Não é um plano de hospedagem: pode ser o pagamento de uma VPS.
-      await require('../services/vpsPaymentService').handleSkywalletWebhook(orderId);
+      // Não é um plano de hospedagem: pode ser uma VPS
+      const handledVps = await require('../services/vpsPaymentService').handleSkywalletWebhook(orderId);
+      // ... ou de um domínio.
+      if (!handledVps) await require('../services/domainPaymentService').handleSkywalletWebhook(orderId);
     }
     // 200 também para pedidos desconhecidos/já tratados, para a SkyWallet não repetir.
     res.json({ ok: true });
@@ -424,8 +426,10 @@ router.post('/webhook/debitopay', async (req, res) => {
       const remote = await debito.getStatus(paymentId);
       await applyRemoteStatus(billings[0], remote);
     } else {
-      // Não é um plano de hospedagem: pode ser o pagamento de uma VPS.
-      await require('../services/vpsPaymentService').handleDebitoWebhook(paymentId);
+      // Não é um plano de hospedagem: pode ser uma VPS
+      const handledVps = await require('../services/vpsPaymentService').handleDebitoWebhook(paymentId);
+      // ... ou de um domínio.
+      if (!handledVps) await require('../services/domainPaymentService').handleDebitoWebhook(paymentId);
     }
     res.json({ ok: true });
   } catch (error) {
@@ -570,8 +574,8 @@ router.get('/receipt/:billingId', authenticateToken, async (req, res) => {
       { label: 'Nome:', value: billing.username || 'N/A' },
       { label: 'Email:', value: billing.email || 'N/A' },
       { label: 'Plano:', value: `${planName} (mensal)` },
-      { label: 'Valor Pago:', value: `${billing.currency === 'BRL' ? 'R$' : 'MT'} ${parseFloat(billing.amount).toFixed(2)}` },
-      { label: 'Método:', value: (billing.method || '').toUpperCase() },
+      { label: 'Valor Pago:', value: billing.method === 'manual' ? 'Ativação Manual' : `${billing.currency === 'BRL' ? 'R$' : 'MT'} ${parseFloat(billing.amount).toFixed(2)}` },
+      { label: 'Método:', value: billing.method === 'manual' ? 'ATIVAÇÃO MANUAL' : (billing.method || '').toUpperCase() },
       { label: 'Data do Pagamento:', value: new Date(billing.activated_at || billing.created_at).toLocaleString('pt-BR') },
       { label: 'Status:', value: 'Confirmado' }
     ];

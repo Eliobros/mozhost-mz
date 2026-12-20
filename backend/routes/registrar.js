@@ -7,9 +7,10 @@ const axios = require('axios');
 const auth = require('../middleware/auth');
 const database = require('../models/database');
 
-// Raiz de pagamentos da Alauda (normalizada pelo helper: com ou sem /api/payment na env).
-const { ALAUDA_PAYMENT_URL: ALAUDA_API_URL } = require('../utils/alaudaUrl');
-const ALAUDA_API_KEY = process.env.ALAUDA_API_KEY || 'sua_api_key_aqui';
+// Pagamentos: SkyWallet (M-Pesa) e Debito Pay (e-Mola e cartão), como no resto da MozHost.
+const domainPay = require('../services/domainPaymentService');
+const skywallet = require('../services/skywalletService');
+const { grossMt, usdToMt, GATEWAY_FEE_RATE } = require('../config/domainPricing');
 
 // ===== CONFIGURAÇÕES DYNADOT =====
 const DY_API_URL = 'https://api.dynadot.com/api3.json';
@@ -133,13 +134,13 @@ router.get('/check/:domain', auth, async (req, res) => {
     const prices = parseDynadotPrice(result?.Price);
 
     // Taxa USD→MZN para o app mostrar o preço em moeda local
-    const usdToMt = parseFloat(process.env.USD_TO_MT_RATE) || 63;
 
     res.json({
       success: true,
       domain,
       available,
-      usd_to_mt: usdToMt,
+      usd_to_mt: usdToMt(),
+      gateway_fee_rate: GATEWAY_FEE_RATE,
       ...prices
     });
 
@@ -406,247 +407,139 @@ router.delete('/dns/:domain/:id', auth, async (req, res) => {
 });
 
 // ===== PAGAMENTOS =====
+const FRONT = () => process.env.FRONTEND_URL || 'https://mozhost.shop';
 
-// POST /api/registrar/pay
+/** Preço real (USD) na Dynadot. O valor enviado pelo cliente NUNCA é usado para cobrar. */
+async function serverPriceUsd(action, domain, years) {
+  const data = await dynadotRequest('search', { domain0: domain, show_price: '1', currency: 'USD' });
+  const result = data.SearchResults?.[0];
+  if (!result) throw Object.assign(new Error('Não foi possível obter o preço deste domínio.'), { status: 502 });
+  const prices = parseDynadotPrice(result.Price);
+  let unit;
+  if (action === 'buy') {
+    if (result.Available !== 'yes') throw Object.assign(new Error('Este domínio não está disponível para registro.'), { status: 409 });
+    const first = prices.price;
+    const renewal = prices.renewal_price ?? prices.regular_price ?? first;
+    if (first == null) throw Object.assign(new Error('Não foi possível obter o preço deste domínio.'), { status: 502 });
+    return Math.round((first + (years - 1) * renewal) * 100) / 100;
+  }
+  if (action === 'renew') unit = prices.renewal_price || prices.price;
+  else unit = prices.transfer_price || prices.regular_price;
+  if (!unit) throw Object.assign(new Error('Não foi possível obter o preço real. Tente novamente.'), { status: 502 });
+  return Math.round(unit * years * 100) / 100;
+}
+
+/** Cria o pagamento (linha em domain_payments + pedido ao gateway). Usado por /pay e /transfer/in. */
+async function createDomainPayment(req, { action, domain, method, phone, years, authCode, contact }) {
+  const userId = req.user.userId || req.user.id;
+  const msisdn = domainPay.validateMethod(method, phone);
+  const users = await database.query('SELECT id, email, username FROM users WHERE id = ?', [userId]);
+  if (!users.length) throw Object.assign(new Error('Usuário não encontrado'), { status: 404 });
+  const open = await database.query(
+    `SELECT id FROM domain_payments WHERE user_id = ? AND domain = ? AND status IN ('pending', 'processing', 'activating')
+       AND created_at > NOW() - INTERVAL 3 MINUTE LIMIT 1`,
+    [userId, domain]
+  );
+  if (open.length) {
+    throw Object.assign(new Error('Já existe um pagamento a aguardar confirmação para este domínio. Confirme o PIN no telemóvel ou aguarde alguns minutos.'), { status: 409 });
+  }
+  const priceUsd = await serverPriceUsd(action, domain, years);
+  const amount = grossMt(priceUsd);
+  const orderId = skywallet.generateOrderId(); // também é o reference_code
+  const c = contact || {};
+  const insert = await database.query(
+    `INSERT INTO domain_payments
+      (user_id, domain, action, price_usd, amount, currency, method, phone, years,
+       reference_code, status, auth_code,
+       first_name, last_name, organization, email_contact,
+       address, city, state, zip, country, phone_contact, created_at)
+     VALUES (?, ?, ?, ?, ?, 'MZN', ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())`,
+    [
+      userId, domain, action, priceUsd, amount, method, msisdn, years, orderId, authCode || null,
+      c.first_name || null, c.last_name || null, c.organization || null, c.email_contact || null,
+      c.address || null, c.city || null, c.state || 'Maputo', c.zip || '0000', c.country || 'MZ', c.phone_contact || null
+    ]
+  );
+  const paymentId = insert.insertId;
+  const label = { buy: 'Registro', renew: 'Renovação', transfer: 'Transferência' }[action];
+  const { paymentUrl, paymentDetails } = await domainPay.startGatewayPayment({
+    row: { id: paymentId, reference_code: orderId, method, amount },
+    user: users[0],
+    msisdn,
+    description: `MozHost - ${label} de domínio ${domain}`.slice(0, 100),
+    returnUrl: `${FRONT()}/domains?payment=return&payment_id=${paymentId}`,
+    ip: req.ip,
+    userAgent: req.get('User-Agent')
+  });
+  console.log(`💳 Domain payment: ID ${paymentId} | ${action} ${domain} | $${priceUsd} → ${amount} MZN | ${method}`);
+  return {
+    success: true,
+    payment_id: paymentId,
+    reference_code: orderId,
+    domain,
+    action,
+    price_usd: priceUsd,
+    amount,
+    currency: 'MZN',
+    payment_details: paymentDetails,
+    payment_url: paymentUrl,
+    status: 'processing'
+  };
+}
+
+const sendPayError = (res, error, fallback) => {
+  if (error.status) return res.status(error.status).json({ error: error.message });
+  console.error(fallback, error);
+  return res.status(500).json({ error: 'Falha ao processar pagamento' });
+};
+
+// GET /api/registrar/pricing — câmbio e taxa usados na cobrança (fonte única para o frontend)
+router.get('/pricing', auth, (req, res) => {
+  res.json({ success: true, usd_to_mt: usdToMt(), gateway_fee_rate: GATEWAY_FEE_RATE });
+});
+
+// POST /api/registrar/pay (compra e renovação)
 router.post('/pay', auth, async (req, res) => {
   try {
-    const userId = req.user.userId || req.user.id;
-    const {
-      domain, action, cost, method, phone, years, transaction_id,
-      first_name, last_name, organization, email_contact,
-      address, city, state, zip, country, phone_contact
-    } = req.body;
-
-    if (!domain || !action || !cost || !method) {
-      return res.status(400).json({ error: 'domain, action, cost e method são obrigatórios' });
+    const { domain, action, method, phone } = req.body;
+    if (!domain || !action || !method) {
+      return res.status(400).json({ error: 'domain, action e method são obrigatórios' });
     }
     if (!['buy', 'renew'].includes(action)) {
       return res.status(400).json({ error: 'action deve ser "buy" ou "renew"' });
     }
-    if (!['mpesa', 'emola', 'mercadopago'].includes(method)) {
-      return res.status(400).json({ error: 'Método inválido. Use: mpesa, emola ou mercadopago' });
-    }
-    if ((method === 'mpesa' || method === 'emola') && !phone) {
-      return res.status(400).json({ error: 'Número de telefone é obrigatório para pagamento móvel' });
-    }
-    if (action === 'buy' && (!first_name || !last_name || !email_contact || !address || !city || !phone_contact)) {
-      return res.status(400).json({ error: 'Dados de contato obrigatórios para registrar domínio' });
-    }
-
-    const USD_TO_MT = parseFloat(process.env.USD_TO_MT_RATE) || 63;
-    const priceUsd = parseFloat(cost);
-    const priceMt = Math.ceil(priceUsd * USD_TO_MT);
-    const amount = method === 'mercadopago' ? Math.ceil(priceUsd * 5.5) : priceMt;
-    const currency = method === 'mercadopago' ? 'BRL' : 'MZN';
-
-    const users = await database.query('SELECT id, email FROM users WHERE id = ?', [userId]);
-    if (!users.length) return res.status(404).json({ error: 'Usuário não encontrado' });
-
-    const timestamp = Date.now();
-    const random = Math.random().toString(36).substr(2, 6).toUpperCase();
-    const referenceCode = `DOM${timestamp}${random}`;
-
-    await database.query(
-      `INSERT INTO domain_payments 
-        (user_id, domain, action, price_usd, amount, currency, method, phone, years,
-         reference_code, status,
-         first_name, last_name, organization, email_contact,
-         address, city, state, zip, country, phone_contact, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())`,
-      [
-        userId, domain, action, priceUsd, amount, currency, method, phone || null, years || 1,
-        referenceCode,
-        first_name || null, last_name || null, organization || null, email_contact || null,
-        address || null, city || null, state || 'Maputo', zip || '0000', country || 'MZ', phone_contact || null
-      ]
-    );
-
-    const paymentId = (await database.query('SELECT LAST_INSERT_ID() as id'))[0].id;
-
-    let paymentDetails = {};
-    let paymentUrl = null;
-
-    // Se o frontend já chamou Alauda diretamente e enviou transaction_id, só registrar
-    if ((method === 'mpesa' || method === 'emola') && transaction_id) {
-      await database.query(
-        'UPDATE domain_payments SET transaction_id = ?, status = "processing" WHERE id = ?',
-        [transaction_id, paymentId]
-      );
-
-      const phoneClean = phone.replace(/^258/, '');
-      paymentDetails = {
-        provider: method === 'mpesa' ? 'M-Pesa (Vodacom)' : 'E-Mola (Movitel)',
-        phone: phoneClean,
-        reference: referenceCode,
-        transaction_id,
-        instructions: [
-          'Aguarde a notificação no seu celular',
-          `Digite seu PIN ${method === 'mpesa' ? 'M-Pesa' : 'E-Mola'} para confirmar`,
-          `Valor: ${amount} MT`,
-          `Referência: ${referenceCode}`
-        ]
-      };
-
-    } else if (method === 'mercadopago') {
-      try {
-        const desc = action === 'buy'
-          ? `Registro de domínio: ${domain}`
-          : `Renovação de domínio: ${domain}`;
-
-        const alaudaRes = await axios.post(
-          `${ALAUDA_API_URL}/mercadopago`,
-          {
-            email: users[0].email,
-            amount: parseFloat(amount),
-            description: desc,
-            usuario_id: userId.toString(),
-            back_urls: {
-              success: `${process.env.FRONTEND_URL || 'https://mozhost.shop'}/domains?payment=success&ref=${referenceCode}`,
-              failure: `${process.env.FRONTEND_URL || 'https://mozhost.shop'}/domains?payment=failure`,
-              pending: `${process.env.FRONTEND_URL || 'https://mozhost.shop'}/domains?payment=pending`
-            },
-            notification_url: `${process.env.BACKEND_URL || 'https://api.mozhost.shop'}/api/registrar/webhook/mercadopago`
-          },
-          { headers: { 'Authorization': `ApiKey ${ALAUDA_API_KEY}`, 'Content-Type': 'application/json' } }
-        );
-
-        const alaudaData = alaudaRes.data.data || alaudaRes.data;
-        paymentUrl = alaudaData.payment?.init_point || alaudaData.payment?.sandbox_init_point;
-        paymentDetails = {
-          provider: 'Mercado Pago',
-          url: paymentUrl,
-          preference_id: alaudaData.payment?.id
-        };
-
-        if (alaudaData.payment?.id) {
-          await database.query(
-            'UPDATE domain_payments SET transaction_id = ? WHERE id = ?',
-            [alaudaData.payment.id, paymentId]
-          );
-        }
-      } catch (alaudaError) {
-        console.error('❌ Erro Alauda MercadoPago (domain):', alaudaError.response?.data || alaudaError.message);
-        return res.status(500).json({ error: 'Erro ao criar pagamento MercadoPago' });
-      }
-
-    } else {
-      // Fallback: M-Pesa/e-Mola sem transaction_id (chamada direta do backend)
-      try {
-        const phoneClean = phone.replace(/^258/, '');
-        const endpoint = method === 'mpesa' ? '/mpesa' : '/emola';
-
-        const alaudaRes = await axios.post(
-          `${ALAUDA_API_URL}${endpoint}`,
-          {
-            valor: amount.toString(),
-            numero_celular: phoneClean,
-            usuario_id: userId.toString()
-          },
-          { headers: { 'Authorization': `ApiKey ${ALAUDA_API_KEY}`, 'Content-Type': 'application/json' } }
-        );
-
-        const alaudaData = alaudaRes.data.data || alaudaRes.data;
-
-        paymentDetails = {
-          provider: method === 'mpesa' ? 'M-Pesa (Vodacom)' : 'E-Mola (Movitel)',
-          phone: phoneClean,
-          reference: referenceCode,
-          transaction_id: alaudaData.payment?.transaction_id,
-          instructions: [
-            'Aguarde a notificação no seu celular',
-            `Digite seu PIN ${method === 'mpesa' ? 'M-Pesa' : 'E-Mola'} para confirmar`,
-            `Valor: ${amount} MT`,
-            `Referência: ${referenceCode}`
-          ]
-        };
-
-        if (alaudaData.payment?.transaction_id) {
-          await database.query(
-            'UPDATE domain_payments SET transaction_id = ?, status = "processing" WHERE id = ?',
-            [alaudaData.payment.transaction_id, paymentId]
-          );
-        }
-      } catch (alaudaError) {
-        console.error('❌ Erro Alauda (domain pay):', alaudaError.response?.data || alaudaError.message);
-        return res.status(500).json({ error: 'Erro ao processar pagamento móvel. Tente novamente.' });
+    const years = Math.min(10, Math.max(1, parseInt(req.body.years, 10) || 1));
+    if (action === 'buy') {
+      const { first_name, last_name, email_contact, address, city, phone_contact } = req.body;
+      if (!first_name || !last_name || !email_contact || !address || !city || !phone_contact) {
+        return res.status(400).json({ error: 'Dados de contato obrigatórios para registrar domínio' });
       }
     }
-
-    console.log(`💳 Domain payment: ID ${paymentId} | ${action} ${domain} | $${priceUsd} → ${amount} ${currency} | ${method}`);
-
-    res.json({
-      success: true,
-      payment_id: paymentId,
-      reference_code: referenceCode,
-      domain,
-      action,
-      price_usd: priceUsd,
-      amount,
-      currency,
-      payment_details: paymentDetails,
-      payment_url: paymentUrl,
-      status: 'pending'
-    });
-
+    res.json(await createDomainPayment(req, { action, domain, method, phone, years, contact: req.body }));
   } catch (error) {
-    console.error('Erro domain payment:', error);
-    res.status(500).json({ error: 'Falha ao processar pagamento' });
+    sendPayError(res, error, 'Erro domain payment:');
   }
 });
 
 // GET /api/registrar/pay/:id/status
 router.get('/pay/:id/status', auth, async (req, res) => {
   try {
-    const { id } = req.params;
     const userId = req.user.userId || req.user.id;
-
-    // SELECT * para incluir campos de contato necessários no executeDomainAction
-    // Restringe ao dono do pagamento (evita que qualquer usuário veja/ative pagamentos alheios)
-    const payments = await database.query(
-      'SELECT * FROM domain_payments WHERE id = ? AND user_id = ?',
-      [id, userId]
-    );
+    // Restringe ao dono do pagamento
+    const payments = await database.query('SELECT * FROM domain_payments WHERE id = ? AND user_id = ?', [req.params.id, userId]);
     if (!payments.length) return res.status(404).json({ error: 'Pagamento não encontrado' });
-
-    const payment = payments[0];
-
-    if (['pending', 'processing'].includes(payment.status) && payment.transaction_id) {
+    let payment = payments[0];
+    if (['pending', 'processing'].includes(payment.status)) {
       try {
-        const statusRes = await axios.get(
-          `${ALAUDA_API_URL}/status/${payment.transaction_id}`,
-          { headers: { 'Authorization': `ApiKey ${ALAUDA_API_KEY}` } }
-        );
-
-        const alaudaStatus = statusRes.data?.data?.status || statusRes.data?.status;
-
-        if (alaudaStatus === 'completed' || alaudaStatus === 'approved') {
-          try {
-            await executeDomainAction(payment);
-            await database.query(
-              'UPDATE domain_payments SET status = "completed", completed_at = NOW() WHERE id = ?',
-              [payment.id]
-            );
-            payment.status = 'completed';
-            console.log(`✅ Domain ${payment.action} completed via polling: ${payment.domain}`);
-          } catch (err) {
-            console.error(`❌ Erro No  Dynadot após pagamento: ${err.message}`);
-            await database.query(
-              'UPDATE domain_payments SET status = "failed", error_message = ? WHERE id = ?',
-              [err.message, payment.id]
-            );
-            payment.status = 'failed';
-          }
-        } else if (['failed', 'rejected', 'cancelled'].includes(alaudaStatus)) {
-          await database.query('UPDATE domain_payments SET status = "failed" WHERE id = ?', [payment.id]);
-          payment.status = 'failed';
-        }
+        await domainPay.refreshPayment(payment);
+        payment = (await database.query('SELECT * FROM domain_payments WHERE id = ?', [payment.id]))[0];
       } catch (statusError) {
-        console.error('Erro ao verificar status Alauda:', statusError.message);
+        console.error('Erro ao verificar status do gateway:', statusError.message);
       }
     }
-
-    res.json({ success: true, payment });
-
+    // Não expõe o auth code da transferência nem dados de contato
+    const { auth_code, first_name, last_name, email_contact, address, phone_contact, ...safe } = payment;
+    res.json({ success: true, payment: safe });
   } catch (error) {
     res.status(500).json({ error: 'Erro ao verificar status' });
   }
@@ -689,86 +582,8 @@ router.post('/webhook/dynadot', async (req, res) => {
   }
 });
 
-// POST /api/registrar/webhook/:method (mpesa, emola, mercadopago)
-router.post('/webhook/:method', async (req, res) => {
-  try {
-    const { method } = req.params;
-    console.log(`📥 Domain payment webhook [${method}]:`, req.body);
-
-    let payment = null;
-
-    if (method === 'mercadopago') {
-      const { type, data } = req.body;
-      if (type === 'payment' && data?.id) {
-        const payments = await database.query(
-          'SELECT * FROM domain_payments WHERE transaction_id = ? AND status IN ("pending", "processing")',
-          [data.id]
-        );
-        if (payments.length > 0) {
-          try {
-            const statusRes = await axios.get(
-              `${ALAUDA_API_URL}/mercadopago/status/${data.id}`,
-              { headers: { 'Authorization': `ApiKey ${ALAUDA_API_KEY}` } }
-            );
-            if (statusRes.data.data?.payment?.status === 'approved') {
-              payment = payments[0];
-            } else if (['rejected', 'cancelled'].includes(statusRes.data.data?.payment?.status)) {
-              await database.query('UPDATE domain_payments SET status = "failed" WHERE id = ?', [payments[0].id]);
-            }
-          } catch (e) {
-            console.error('Erro status MP domain:', e.message);
-          }
-        }
-      }
-    } else if (['mpesa', 'emola', 'paymoz'].includes(method)) {
-      const { transaction_id, status: paymentStatus } = req.body;
-      // NUNCA confiar no corpo do webhook: verificar o status real na Alauda antes de executar.
-      if (transaction_id && paymentStatus === 'completed') {
-        try {
-          const statusRes = await axios.get(
-            `${ALAUDA_API_URL}/status/${transaction_id}`,
-            { headers: { 'Authorization': `ApiKey ${ALAUDA_API_KEY}` } }
-          );
-          const alaudaStatus = statusRes.data?.data?.status || statusRes.data?.status;
-          if (['completed', 'approved'].includes(alaudaStatus)) {
-            const payments = await database.query(
-              'SELECT * FROM domain_payments WHERE transaction_id = ? AND status IN ("pending", "processing")',
-              [transaction_id]
-            );
-            if (payments.length > 0) payment = payments[0];
-          } else {
-            console.warn(`⚠️ Webhook ${method}: status Alauda real = ${alaudaStatus} (ignorado)`);
-          }
-        } catch (e) {
-          console.error(`Erro ao validar status Alauda no webhook ${method}:`, e.message);
-        }
-      }
-    }
-
-    if (payment) {
-      try {
-        await executeDomainAction(payment);
-        await database.query(
-          'UPDATE domain_payments SET status = "completed", completed_at = NOW() WHERE id = ?',
-          [payment.id]
-        );
-        console.log(`✅ Domain ${payment.action} completed via webhook: ${payment.domain}`);
-      } catch (err) {
-        console.error(`❌ Erro Dynadot após webhook: ${err.message}`);
-        await database.query(
-          'UPDATE domain_payments SET status = "failed", error_message = ? WHERE id = ?',
-          [err.message, payment.id]
-        );
-      }
-    }
-
-    res.json({ success: true, received: true });
-
-  } catch (error) {
-    console.error('Erro webhook domain:', error);
-    res.status(500).json({ error: 'Erro no webhook' });
-  }
-});
+// Os webhooks de pagamento (SkyWallet e Debito Pay) chegam em /api/billing/webhook/*,
+// que encaminha para services/domainPaymentService quando o pedido é de um domínio.
 
 // ===== TRANSFERÊNCIAS =====
 
@@ -817,7 +632,8 @@ router.post('/transfer/check', auth, async (req, res) => {
       registration_price: registrationPrice,
       renewal_price: prices.renewal_price,
       // Taxa USD→MZN para o app mostrar o preço em moeda local
-      usd_to_mt: parseFloat(process.env.USD_TO_MT_RATE) || 63
+      usd_to_mt: usdToMt(),
+      gateway_fee_rate: GATEWAY_FEE_RATE
     });
   } catch (error) {
     console.error('Erro transfer check:', error);
@@ -878,182 +694,22 @@ router.post('/transfer/out/:domain', auth, async (req, res) => {
 // Inicia transferência de domínio externo para MozHost (com pagamento)
 router.post('/transfer/in', auth, async (req, res) => {
   try {
-    const userId = req.user.userId || req.user.id;
-    const {
-      domain, auth_code, cost, method, phone, years, transaction_id,
-      first_name, last_name, organization, email_contact,
-      address, city, state, zip, country, phone_contact
-    } = req.body;
-
-    // Validações
-    if (!domain || !auth_code || !cost || !method) {
-      return res.status(400).json({ error: 'domain, auth_code, cost e method são obrigatórios' });
+    const { domain, auth_code, method, phone } = req.body;
+    if (!domain || !auth_code || !method) {
+      return res.status(400).json({ error: 'domain, auth_code e method são obrigatórios' });
     }
-    if (!['mpesa', 'emola', 'mercadopago'].includes(method)) {
-      return res.status(400).json({ error: 'Método inválido. Use: mpesa, emola ou mercadopago' });
-    }
-    if ((method === 'mpesa' || method === 'emola') && !phone) {
-      return res.status(400).json({ error: 'Número de telefone é obrigatório para pagamento móvel' });
-    }
+    const { first_name, last_name, email_contact, address, city, phone_contact } = req.body;
     if (!first_name || !last_name || !email_contact || !address || !city || !phone_contact) {
       return res.status(400).json({ error: 'Dados de contato são obrigatórios para transferência' });
     }
-
-    const USD_TO_MT = parseFloat(process.env.USD_TO_MT_RATE) || 63;
-    const priceUsd = parseFloat(cost);
-    const priceMt = Math.ceil(priceUsd * USD_TO_MT);
-    const amount = method === 'mercadopago' ? Math.ceil(priceUsd * 5.5) : priceMt;
-    const currency = method === 'mercadopago' ? 'BRL' : 'MZN';
-
-    const users = await database.query('SELECT id, email FROM users WHERE id = ?', [userId]);
-    if (!users.length) return res.status(404).json({ error: 'Usuário não encontrado' });
-
-    const timestamp = Date.now();
-    const random = Math.random().toString(36).substr(2, 6).toUpperCase();
-    const referenceCode = `TRF${timestamp}${random}`;
-
-    await database.query(
-      `INSERT INTO domain_payments 
-        (user_id, domain, action, price_usd, amount, currency, method, phone, years,
-         reference_code, status, auth_code,
-         first_name, last_name, organization, email_contact,
-         address, city, state, zip, country, phone_contact, created_at)
-       VALUES (?, ?, 'transfer', ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())`,
-      [
-        userId, domain, priceUsd, amount, currency, method, phone || null, years || 1,
-        referenceCode, auth_code,
-        first_name, last_name, organization || null, email_contact,
-        address, city, state || 'Maputo', zip || '0000', country || 'MZ', phone_contact
-      ]
-    );
-
-    const paymentId = (await database.query('SELECT LAST_INSERT_ID() as id'))[0].id;
-
-    let paymentDetails = {};
-    let paymentUrl = null;
-
-    if ((method === 'mpesa' || method === 'emola') && transaction_id) {
-      await database.query(
-        'UPDATE domain_payments SET transaction_id = ?, status = "processing" WHERE id = ?',
-        [transaction_id, paymentId]
-      );
-      const phoneClean = phone.replace(/^258/, '');
-      paymentDetails = {
-        provider: method === 'mpesa' ? 'M-Pesa (Vodacom)' : 'E-Mola (Movitel)',
-        phone: phoneClean,
-        reference: referenceCode,
-        transaction_id,
-        instructions: [
-          'Aguarde a notificação no seu celular',
-          `Digite seu PIN ${method === 'mpesa' ? 'M-Pesa' : 'E-Mola'} para confirmar`,
-          `Valor: ${amount} MT`,
-          `Referência: ${referenceCode}`
-        ]
-      };
-
-    } else if (method === 'mercadopago') {
-      try {
-        const alaudaRes = await axios.post(
-          `${ALAUDA_API_URL}/mercadopago`,
-          {
-            email: users[0].email,
-            amount: parseFloat(amount),
-            description: `Transferência de domínio: ${domain}`,
-            usuario_id: userId.toString(),
-            back_urls: {
-              success: `${process.env.FRONTEND_URL || 'https://mozhost.shop'}/domains?payment=success&ref=${referenceCode}`,
-              failure: `${process.env.FRONTEND_URL || 'https://mozhost.shop'}/domains?payment=failure`,
-              pending: `${process.env.FRONTEND_URL || 'https://mozhost.shop'}/domains?payment=pending`
-            },
-            notification_url: `${process.env.BACKEND_URL || 'https://api.mozhost.shop'}/api/registrar/webhook/mercadopago`
-          },
-          { headers: { 'Authorization': `ApiKey ${ALAUDA_API_KEY}`, 'Content-Type': 'application/json' } }
-        );
-
-        const alaudaData = alaudaRes.data.data || alaudaRes.data;
-        paymentUrl = alaudaData.payment?.init_point || alaudaData.payment?.sandbox_init_point;
-        paymentDetails = {
-          provider: 'Mercado Pago',
-          url: paymentUrl,
-          preference_id: alaudaData.payment?.id
-        };
-
-        if (alaudaData.payment?.id) {
-          await database.query(
-            'UPDATE domain_payments SET transaction_id = ? WHERE id = ?',
-            [alaudaData.payment.id, paymentId]
-          );
-        }
-      } catch (alaudaError) {
-        console.error('❌ Erro Alauda MercadoPago (transfer):', alaudaError.response?.data || alaudaError.message);
-        return res.status(500).json({ error: 'Erro ao criar pagamento MercadoPago' });
-      }
-
-    } else {
-      // M-Pesa / E-Mola sem transaction_id (backend chama Alauda diretamente)
-      try {
-        const phoneClean = phone.replace(/^258/, '');
-        const endpoint = method === 'mpesa' ? '/mpesa' : '/emola';
-
-        const alaudaRes = await axios.post(
-          `${ALAUDA_API_URL}${endpoint}`,
-          {
-            valor: amount.toString(),
-            numero_celular: phoneClean,
-            usuario_id: userId.toString()
-          },
-          { headers: { 'Authorization': `ApiKey ${ALAUDA_API_KEY}`, 'Content-Type': 'application/json' } }
-        );
-
-        const alaudaData = alaudaRes.data.data || alaudaRes.data;
-        const phoneCleanFinal = phone.replace(/^258/, '');
-        paymentDetails = {
-          provider: method === 'mpesa' ? 'M-Pesa (Vodacom)' : 'E-Mola (Movitel)',
-          phone: phoneCleanFinal,
-          reference: referenceCode,
-          transaction_id: alaudaData.payment?.transaction_id,
-          instructions: [
-            'Aguarde a notificação no seu celular',
-            `Digite seu PIN ${method === 'mpesa' ? 'M-Pesa' : 'E-Mola'} para confirmar`,
-            `Valor: ${amount} MT`,
-            `Referência: ${referenceCode}`
-          ]
-        };
-
-        if (alaudaData.payment?.transaction_id) {
-          await database.query(
-            'UPDATE domain_payments SET transaction_id = ?, status = "processing" WHERE id = ?',
-            [alaudaData.payment.transaction_id, paymentId]
-          );
-        }
-      } catch (alaudaError) {
-        console.error('❌ Erro Alauda (transfer in):', alaudaError.response?.data || alaudaError.message);
-        return res.status(500).json({ error: 'Erro ao processar pagamento móvel. Tente novamente.' });
-      }
-    }
-
-    console.log(`💳 Transfer in: ID ${paymentId} | ${domain} | $${priceUsd} → ${amount} ${currency} | ${method}`);
-
-    res.json({
-      success: true,
-      payment_id: paymentId,
-      reference_code: referenceCode,
-      domain,
-      action: 'transfer',
-      price_usd: priceUsd,
-      amount,
-      currency,
-      payment_details: paymentDetails,
-      payment_url: paymentUrl,
-      status: 'pending'
+    const result = await createDomainPayment(req, {
+      action: 'transfer', domain, method, phone, years: 1, authCode: auth_code, contact: req.body
     });
-
+    res.json(result);
   } catch (error) {
-    console.error('Erro transfer in:', error);
-    res.status(500).json({ error: 'Falha ao processar transferência' });
+    sendPayError(res, error, 'Erro transfer in:');
   }
 });
-
 // GET /api/registrar/transfer/status/:domain
 // Verifica status de uma transferência em andamento
 router.get('/transfer/status/:domain', auth, async (req, res) => {
@@ -1103,4 +759,6 @@ router.get('/transfer/status/:domain', auth, async (req, res) => {
 
 
 
+router.executeDomainAction = executeDomainAction;
+domainPay.setExecutor(executeDomainAction);
 module.exports = router;
