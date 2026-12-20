@@ -93,59 +93,53 @@ const resolveContainerPort = async (req, res, next) => {
   }
 };
 
-// Proxy middleware dinâmico: um middleware por porta, criado uma vez e reutilizado.
-// Tudo o que depende da requisição (container, porta) é lido de `req` na hora da chamada.
-const proxyCache = new Map(); // porta -> middleware
-const getProxyForPort = (targetPort) => {
-  let proxy = proxyCache.get(targetPort);
-  if (proxy) return proxy;
-  proxy = createProxyMiddleware({
-    target: `http://localhost:${targetPort}`,
-    changeOrigin: true,
-    logLevel: 'warn', // sem "[HPM] Proxy created"; só avisos e erros
-    pathRewrite: (path) => {
-      // Remove /proxy/subdomain da URL
-      return path.replace(/^\/proxy\/[^\/]+/, '') || '/';
-    },
-    onError: (err, req, res) => {
-      console.error(`Proxy error for port ${targetPort}:`, err.message);
-      res.status(502).json({
-        error: 'Bad Gateway',
-        message: 'Container is not responding',
-        container: req.containerInfo?.name,
-        port: targetPort,
-        suggestions: [
-          'Container pode estar iniciando',
-          'Verifique se a aplicação está rodando na porta correta',
-          'Consulte os logs do container'
-        ]
-      });
-    },
-    onProxyReq: (proxyReq, req, res) => {
-      console.log(`📡 Proxy request: ${req.method} ${req.url} -> localhost:${targetPort}`);
-      // Adicionar headers customizados
-      proxyReq.setHeader('X-Container-Name', req.containerInfo?.name || 'unknown');
-      proxyReq.setHeader('X-Container-Id', req.containerInfo?.id || 'unknown');
-      proxyReq.setHeader('X-Forwarded-Host', req.get('host'));
-    },
-    onProxyRes: (proxyRes, req, res) => {
-      // Adicionar headers de resposta
-      proxyRes.headers['X-Served-By'] = 'MozHost';
-      proxyRes.headers['X-Container'] = req.containerInfo?.name || 'unknown';
-    }
-  });
-  proxyCache.set(targetPort, proxy);
-  return proxy;
-};
+// Proxy middleware dinâmico: UMA instância para todos os containers (o destino vem de
+// `router`, por requisição). Cada instância de createProxyMiddleware registra um listener
+// 'close' no servidor HTTP; várias instâncias causam MaxListenersExceededWarning.
+const dynamicProxy = createProxyMiddleware({
+  target: 'http://localhost', // valor padrão; o destino real é escolhido em `router`
+  router: (req) => `http://localhost:${req.targetPort}`,
+  changeOrigin: true,
+  logLevel: 'warn', // sem "[HPM] Proxy created"; só avisos e erros
+  pathRewrite: (path) => {
+    // Remove /proxy/subdomain da URL
+    return path.replace(/^\/proxy\/[^\/]+/, '') || '/';
+  },
+  onError: (err, req, res) => {
+    console.error(`Proxy error for port ${req.targetPort}:`, err.message);
+    res.status(502).json({
+      error: 'Bad Gateway',
+      message: 'Container is not responding',
+      container: req.containerInfo?.name,
+      port: req.targetPort,
+      suggestions: [
+        'Container pode estar iniciando',
+        'Verifique se a aplicação está rodando na porta correta',
+        'Consulte os logs do container'
+      ]
+    });
+  },
+  onProxyReq: (proxyReq, req, res) => {
+    console.log(`📡 Proxy request: ${req.method} ${req.url} -> localhost:${req.targetPort}`);
+    // Adicionar headers customizados
+    proxyReq.setHeader('X-Container-Name', req.containerInfo?.name || 'unknown');
+    proxyReq.setHeader('X-Container-Id', req.containerInfo?.id || 'unknown');
+    proxyReq.setHeader('X-Forwarded-Host', req.get('host'));
+  },
+  onProxyRes: (proxyRes, req, res) => {
+    // Adicionar headers de resposta
+    proxyRes.headers['X-Served-By'] = 'MozHost';
+    proxyRes.headers['X-Container'] = req.containerInfo?.name || 'unknown';
+  }
+});
 const createDynamicProxy = (req, res, next) => {
-  const targetPort = req.targetPort;
-  if (!targetPort) {
+  if (!req.targetPort) {
     return res.status(500).json({
       error: 'No target port',
       message: 'Container port not resolved'
     });
   }
-  getProxyForPort(targetPort)(req, res, next);
+  dynamicProxy(req, res, next);
 };
 // Rota principal do proxy
 router.all('/:subdomain/*', resolveContainerPort, createDynamicProxy);

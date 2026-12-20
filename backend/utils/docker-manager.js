@@ -1097,7 +1097,16 @@ server {
             await container.stop();
             await new Promise(resolve => setTimeout(resolve, 1000));
           } catch (e) {}
-          await container.remove();
+          try {
+            await container.remove();
+          } catch (removeError) {
+            // 404 = o container Docker já não existe: segue e remove o registro do banco.
+            if (removeError.statusCode === 404) {
+              console.warn(`⚠ Container Docker de ${containerId} já não existe (404); removendo só o registro.`);
+            } else {
+              throw removeError;
+            }
+          }
         }
       }
 

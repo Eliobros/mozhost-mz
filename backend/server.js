@@ -147,7 +147,14 @@ app.options('*', (req, res) => {
 // Pedidos ao host api.* ou a hosts que não são subdomínio passam (next())
 // e caem nas rotas do backend abaixo.
 const { createProxyMiddleware } = require('http-proxy-middleware');
-const subdomainProxies = new Map(); // porta -> middleware
+// UMA instância para todos os containers (destino por requisição via `router`):
+// cada createProxyMiddleware adiciona um listener 'close' no servidor HTTP.
+const subdomainProxy = createProxyMiddleware({
+  target: 'http://localhost',
+  router: (req) => `http://localhost:${req.targetPort}`,
+  changeOrigin: true,
+  logLevel: 'warn' // sem "[HPM] Proxy created"; só avisos e erros
+});
 app.use(async (req, res, next) => {
   const hostHeader = req.get('host') || '';
   const host = hostHeader.split(':')[0];
@@ -169,12 +176,8 @@ app.use(async (req, res, next) => {
       return res.status(404).json({ error: 'Container not found' });
     }
 
-    const proxy = createProxyMiddleware({
-      target: `http://localhost:${containers[0].port}`,
-      changeOrigin: true
-    });
-
-    return proxy(req, res, next);
+    req.targetPort = containers[0].port; // destino escolhido por `router` no proxy único
+    return subdomainProxy(req, res, next);
   } catch (error) {
     console.error('Proxy error:', error);
     return res.status(500).json({ error: 'Proxy error' });
