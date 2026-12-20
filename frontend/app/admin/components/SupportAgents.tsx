@@ -71,8 +71,8 @@ export const SupportAgents: React.FC<SupportAgentsProps> = ({ password }) => {
     setLoading(true);
     setError('');
     try {
-      const url = `${API_ROOT}/api/admin/support/agents/reports?password=${encodeURIComponent(password)}`;
-      const res = await fetch(url, { headers: { 'x-admin-password': password } });
+      const url = `${API_ROOT}/api/admin/support/agents/reports`;
+      const res = await fetch(url, { headers: { Authorization: `Bearer ${password}` } });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || `HTTP ${res.status}`);
       setData(json);

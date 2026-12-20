@@ -33,7 +33,7 @@ export const AgentConfig: React.FC<AgentConfigProps> = ({ password }) => {
 
   const authHeaders = (): HeadersInit => ({
     'Content-Type': 'application/json',
-    'x-admin-password': password,
+    Authorization: `Bearer ${password}`,
   });
 
   const fetchAgents = useCallback(async () => {
@@ -41,7 +41,7 @@ export const AgentConfig: React.FC<AgentConfigProps> = ({ password }) => {
     setError('');
     try {
       const res = await fetch(`${API_ROOT}/api/agents`, {
-        headers: { 'x-admin-password': password },
+        headers: { Authorization: `Bearer ${password}` },
       });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || `HTTP ${res.status}`);
@@ -119,7 +119,7 @@ export const AgentConfig: React.FC<AgentConfigProps> = ({ password }) => {
     try {
       const res = await fetch(`${API_ROOT}/api/agents/${a.id}`, {
         method: 'DELETE',
-        headers: { 'x-admin-password': password },
+        headers: { Authorization: `Bearer ${password}` },
       });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || `HTTP ${res.status}`);

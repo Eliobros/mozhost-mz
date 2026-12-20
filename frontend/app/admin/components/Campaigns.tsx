@@ -26,11 +26,10 @@ export const Campaigns: React.FC<CampaignsProps> = ({ password }) => {
 
   const campaignHeaders = {
     'Content-Type': 'application/json',
-    'x-admin-password': password
+    Authorization: `Bearer ${password}`
   };
 
-  const campaignUrl = (path: string) =>
-    `${API_ROOT}/api/admin/campaigns/${path}?password=${encodeURIComponent(password)}`;
+  const campaignUrl = (path: string) => `${API_ROOT}/api/admin/campaigns/${path}`;
 
   // Carrega template salvo
   useEffect(() => {
@@ -63,7 +62,7 @@ export const Campaigns: React.FC<CampaignsProps> = ({ password }) => {
       const res = await fetch(campaignUrl('template'), {
         method: 'POST',
         headers: campaignHeaders,
-        body: JSON.stringify({ assunto, corpo, password })
+        body: JSON.stringify({ assunto, corpo })
       });
       const data = await res.json();
       if (!data.success) throw new Error(data.message);
@@ -84,7 +83,7 @@ export const Campaigns: React.FC<CampaignsProps> = ({ password }) => {
       const res = await fetch(campaignUrl('send'), {
         method: 'POST',
         headers: campaignHeaders,
-        body: JSON.stringify({ password, tipo, assunto, corpo })
+        body: JSON.stringify({ tipo, assunto, corpo })
       });
       const data = await res.json();
       if (!data.success) throw new Error(data.message);
