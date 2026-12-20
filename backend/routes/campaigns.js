@@ -1,4 +1,5 @@
 const express = require('express');
+const adminSecurity = require('../utils/adminSecurity');
 const router = express.Router();
 const database = require('../models/database');
 const { Resend } = require('resend');
@@ -12,7 +13,7 @@ const checkAdmin = (req, res, next) => {
     req.body?.password ||
     req.headers['x-admin-password'];
 
-  if (!password || password !== (process.env.ADMIN_PASSWORD || 'Cadeira33@')) {
+  if (!adminSecurity.isAdminRequest(req, password)) {
     return res.status(401).json({ success: false, message: 'Senha inválida' });
   }
   req.user = { username: 'admin' };

@@ -97,7 +97,7 @@ app.use(cors({
   },
   credentials: true,
   methods: ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS'],
-  allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With', 'X-API-Key', 'x-admin-password']
+  allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With', 'X-API-Key', 'x-admin-password', 'x-admin-token', 'X-Admin-2FA']
 }));
 
 app.options('*', (req, res) => {
@@ -105,7 +105,7 @@ app.options('*', (req, res) => {
   if (!reqOrigin || ALLOWED_ORIGINS.length === 0 || ALLOWED_ORIGINS.includes(reqOrigin)) {
     res.header('Access-Control-Allow-Origin', reqOrigin || '');
     res.header('Access-Control-Allow-Methods', 'GET,POST,PUT,DELETE,PATCH,OPTIONS');
-    res.header('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Requested-With, X-API-Key, x-admin-password');
+    res.header('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Requested-With, X-API-Key, x-admin-password, x-admin-token, X-Admin-2FA');
     res.header('Access-Control-Allow-Credentials', 'true');
     return res.sendStatus(200);
   }
@@ -243,6 +243,8 @@ io.on('connection', async (socket) => {
 // API ROUTES
 // ============================================
 app.use('/api/auth', authRoutes);
+// Login do admin em 2 passos (senha + código do Authenticator); antes das demais rotas /api/admin.
+app.use('/api/admin', require('./routes/adminLogin'));
 app.use('/api/admin', adminRouter);
 app.use('/api/containers', containerRoutes);
 app.use('/api/whatsapp-link', whatsappLinkRoutes);

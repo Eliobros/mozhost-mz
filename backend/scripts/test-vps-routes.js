@@ -183,6 +183,41 @@ const ok = (n) => { passed += 1; console.log(`  ✅ ${n}`); };
 
     r = await call('GET', '/admin/orphans', 1); assert.strictEqual(r.status, 403); ok('lista de órfãos é só para admin');
 
+    // ---------- Passo extra (2FA) nas ações destrutivas do painel ----------
+    const adminSec = require('../utils/adminSecurity');
+    Object.assign(process.env, { JWT_SECRET: 'segredo-jwt-de-teste-com-bem-mais-de-32-caracteres', ADMIN_PASSWORD: 'senha-de-teste-do-admin-123' });
+    r = await call('GET', '/admin/2fa/status', 6); assert.deepStrictEqual([r.body.required, r.body.configured], [false, false]); ok('2FA desligado: o painel diz que não pede código (as ações seguem como antes)');
+    const TOTP = adminSec.generateSecret();
+    process.env.ADMIN_TOTP_SECRET = TOTP; adminSec._resetReplayGuard(); adminSec._resetLimits();
+    r = await call('GET', '/admin/2fa/status', 6); assert.deepStrictEqual([r.body.required, r.body.configured], [true, true]);
+    r = await call('GET', '/admin/2fa/status', 1); assert.strictEqual(r.status, 403); ok('2FA ligado: o status é visível só para admin (usuário comum 403)');
+    r = await call('GET', '/admin/all', 6); assert.strictEqual(r.status, 200); r = await call('GET', '/admin/payments', 6); assert.notStrictEqual(r.status, 403); ok('2FA ligado: as consultas (listar VPS, pagamentos) continuam sem pedir código');
+    resetSent();
+    const destructive = [['POST', '/admin/5/stop', {}], ['POST', '/admin/5/release', {}], ['DELETE', '/admin/5', { confirm: true }], ['POST', '/admin/payments/1/refunded', {}], ['POST', '/admin/lifecycle/run', {}]];
+    for (const [m, p, b] of destructive) {
+      r = await call(m, p, 6, b);
+      assert.strictEqual(r.status, 403, `${m} ${p}`); assert.strictEqual(r.body.code, 'ADMIN_2FA_REQUIRED', `${m} ${p}`);
+    }
+    assert.strictEqual(awsCalls('StopInstanceCommand').length + awsCalls('DeleteInstanceCommand').length, 0); ok('2FA ligado: parar/bloquear, liberar, apagar, reembolso e rotina pedem o código (403) e NADA chega à AWS');
+    r = await call('POST', '/admin/2fa', 1, { code: '123456' }); assert.strictEqual(r.status, 403); ok('usuário comum não consegue pedir o passo extra');
+    r = await call('POST', '/admin/2fa', 6, { code: '000000' }); assert.strictEqual(r.status, 401); ok('código errado: 401');
+    const vpsCode = adminSec.totpCode(TOTP);
+    r = await call('POST', '/admin/2fa', 6, { code: vpsCode }); assert.strictEqual(r.status, 200); assert.strictEqual(r.body.expiresIn, 900); const stepToken = r.body.token; ok('código certo: confirmação válida por 15 minutos (900 s)');
+    r = await call('POST', '/admin/2fa', 6, { code: vpsCode }); assert.strictEqual(r.status, 401); ok('o mesmo código não vale duas vezes');
+    const withToken = async (m, p, b, token) => {
+      const res = await fetch(`http://127.0.0.1:${server.address().port}/api/vps${p}`, { method: m, headers: { 'Content-Type': 'application/json', 'x-user': '6', 'X-Admin-2FA': token }, body: JSON.stringify(b) });
+      return { status: res.status, body: await res.json().catch(() => null) };
+    };
+    awsState['mozhost-vps-1-aaaa'].state = 'running'; resetSent();
+    r = await withToken('POST', '/admin/1/stop', { reason: 'teste' }, stepToken); assert.strictEqual(r.status, 200); assert.strictEqual(awsCalls('StopInstanceCommand').length, 1); ok('com a confirmação no cabeçalho X-Admin-2FA a ação passa e chega à AWS');
+    r = await withToken('POST', '/admin/5/stop', { reason: 'teste' }, adminSec.issueStepUp(9)); assert.strictEqual(r.status, 403); ok('confirmação feita por outro usuário não vale');
+    r = await withToken('POST', '/admin/5/stop', { reason: 'teste' }, 'lixo'); assert.strictEqual(r.status, 403); ok('cabeçalho inválido: 403');
+    const sessionToken = adminSec.issueSession({ mfa: true });
+    r = await withToken('POST', '/admin/5/stop', { reason: 'teste' }, sessionToken); assert.strictEqual(r.status, 403); ok('a sessão do painel /admin não serve como confirmação do painel /vps');
+    process.env.ADMIN_TOTP_SECRET = 'segredo invalido!'; r = await call('POST', '/admin/5/stop', 6, {}); assert.strictEqual(r.status, 503); ok('segredo do 2FA inválido: as ações destrutivas ficam bloqueadas (503), nunca liberadas');
+    delete process.env.ADMIN_TOTP_SECRET; adminSec._resetLimits();
+    r = await call('POST', '/admin/5/release', 6, {}); assert.strictEqual(r.status, 200); ok('sem 2FA configurado (transição) tudo continua funcionando como antes');
+
     // Limite de ações por minuto (usuário 3, 10 por minuto)
     const codes = [];
     for (let i = 0; i < 12; i += 1) codes.push((await call('POST', '/7/reboot', 3)).status);
