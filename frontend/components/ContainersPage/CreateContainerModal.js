@@ -21,9 +21,9 @@ const CreateContainerModal = ({
   const sessionInvalid = useMongo && !form.autoCreateMongo && !uriOk;
 
   return (
-    <div className="fixed inset-0 bg-gray-600 bg-opacity-50 flex items-center justify-center p-4 z-50">
-      <div className="bg-white rounded-lg shadow-xl max-w-md w-full">
-        <div className="flex items-center justify-between p-6 border-b border-gray-200">
+    <div className="fixed inset-0 bg-gray-600 bg-opacity-50 flex items-center justify-center p-2 sm:p-4 z-50">
+      <div className="bg-white rounded-lg shadow-xl max-w-md w-full flex flex-col max-h-[calc(100dvh-2rem)]">
+        <div className="flex items-center justify-between p-4 sm:p-6 border-b border-gray-200 shrink-0">
           <h3 className="text-lg font-medium text-gray-900">Criar Novo Container</h3>
           <button
             onClick={onClose}
@@ -34,7 +34,8 @@ const CreateContainerModal = ({
           </button>
         </div>
 
-        <div className="p-6 space-y-4">
+        {/* Só o corpo rola; cabeçalho e botões ficam sempre visíveis */}
+        <div className="p-4 sm:p-6 space-y-4 overflow-y-auto overscroll-contain flex-1 min-h-0">
           <div className="text-sm">
             <p className="text-xs text-gray-600">
               A criação é limitada pelo <span className="font-semibold">seu plano</span> (quantidade de containers).
@@ -416,7 +417,8 @@ const CreateContainerModal = ({
             </div>
           )}
 
-          <div className="flex items-center justify-end space-x-3 pt-6 border-t border-gray-200">
+        </div>
+        <div className="flex items-center justify-end space-x-3 p-4 sm:px-6 border-t border-gray-200 shrink-0 bg-white rounded-b-lg">
             <button
               type="button"
               onClick={onClose}
@@ -444,7 +446,6 @@ const CreateContainerModal = ({
                 `Criar ${form.projectType === 'bot' ? 'Bot' : 'Container'}`
               )}
             </button>
-          </div>
         </div>
       </div>
     </div>
