@@ -50,10 +50,17 @@ type Coupon = {
   total_coins_given: number;
 };
 
+type LoginStep = 'password' | 'code';
+
 export default function AdminScreen() {
-  const [adminPassword, setAdminPassword] = useState('');
+  // Guarda a SESSÃO de admin (2 h) emitida após senha + código do Authenticator — já não é a senha.
+  const [sessionToken, setSessionToken] = useState('');
   const [isUnlocked, setIsUnlocked] = useState(false);
   const [passwordInput, setPasswordInput] = useState('');
+  const [codeInput, setCodeInput] = useState('');
+  const [challenge, setChallenge] = useState('');
+  const [loginStep, setLoginStep] = useState<LoginStep>('password');
+  const [loginLoading, setLoginLoading] = useState(false);
 
   const [activeTab, setActiveTab] = useState<'stats' | 'users' | 'coupons'>('stats');
   const [loading, setLoading] = useState(false);
@@ -72,27 +79,30 @@ export default function AdminScreen() {
     expiresAt: '',
   });
 
-  const unlock = () => {
-    if (!passwordInput.trim()) {
-      Alert.alert('Erro', 'Digite a senha de admin');
-      return;
-    }
-    setAdminPassword(passwordInput);
-    setIsUnlocked(true);
-    loadStats(passwordInput);
-  };
+  const lock = useCallback(() => {
+    setSessionToken('');
+    setIsUnlocked(false);
+    setLoginStep('password');
+    setChallenge('');
+    setCodeInput('');
+    setPasswordInput('');
+  }, []);
 
-  const loadStats = useCallback(async (pwd?: string) => {
-    const pass = pwd || adminPassword;
-    if (!pass) return;
+  const loadStats = useCallback(async (tok?: string) => {
+    const token = tok || sessionToken;
+    if (!token) return;
     setLoading(true);
     try {
-      const res = await fetch(`${API_BASE}/admin/stats?password=${encodeURIComponent(pass)}`);
+      const res = await fetch(`${API_BASE}/admin/stats`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
       if (res.ok) {
         setStats(await res.json());
+      } else if (res.status === 401) {
+        Alert.alert('Erro', 'Sessão de admin expirada. Entre de novo.');
+        lock();
       } else {
-        Alert.alert('Erro', 'Senha inválida');
-        setIsUnlocked(false);
+        Alert.alert('Erro', 'Erro ao carregar estatísticas');
       }
     } catch {
       Alert.alert('Erro', 'Erro de conexão');
@@ -100,25 +110,109 @@ export default function AdminScreen() {
       setLoading(false);
       setRefreshing(false);
     }
-  }, [adminPassword]);
+  }, [sessionToken, lock]);
+
+  const finishLogin = (token: string) => {
+    if (!token) {
+      Alert.alert('Erro', 'Resposta inválida do servidor');
+      return;
+    }
+    setSessionToken(token);
+    setLoginStep('password');
+    setChallenge('');
+    setCodeInput('');
+    setPasswordInput('');
+    setIsUnlocked(true);
+    loadStats(token);
+  };
+
+  // Passo 1: senha → challenge de 2FA (ou sessão direta enquanto o 2FA não estiver configurado).
+  const unlock = async () => {
+    if (!passwordInput.trim()) {
+      Alert.alert('Erro', 'Digite a senha de admin');
+      return;
+    }
+    setLoginLoading(true);
+    try {
+      const res = await fetch(`${API_BASE}/admin/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ password: passwordInput }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        Alert.alert('Erro', data.error || 'Senha inválida');
+        return;
+      }
+      if (data.twoFactorRequired) {
+        setChallenge(data.challenge || '');
+        setPasswordInput('');
+        setLoginStep('code');
+        return;
+      }
+      finishLogin(data.token || '');
+    } catch {
+      Alert.alert('Erro', 'Erro de conexão');
+    } finally {
+      setLoginLoading(false);
+    }
+  };
+
+  // Passo 2: código do Authenticator → sessão de 2 h.
+  const submitCode = async () => {
+    const clean = codeInput.replace(/\s+/g, '');
+    if (clean.length !== 6) {
+      Alert.alert('Erro', 'Digite o código de 6 dígitos do Authenticator');
+      return;
+    }
+    setLoginLoading(true);
+    try {
+      const res = await fetch(`${API_BASE}/admin/login/2fa`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ challenge, code: clean }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        if (data.expired) {
+          lock();
+          Alert.alert('Erro', data.error || 'A confirmação expirou. Entre de novo com a senha.');
+        } else {
+          Alert.alert('Erro', data.error || 'Código inválido');
+        }
+        setCodeInput('');
+        return;
+      }
+      finishLogin(data.token || '');
+    } catch {
+      Alert.alert('Erro', 'Erro de conexão');
+    } finally {
+      setLoginLoading(false);
+    }
+  };
 
   const loadUsers = useCallback(async () => {
-    if (!adminPassword) return;
+    if (!sessionToken) return;
     setLoading(true);
     try {
-      let url = `${API_BASE}/admin/users?password=${encodeURIComponent(adminPassword)}`;
-      if (userSearch.trim()) url += `&search=${encodeURIComponent(userSearch)}`;
-      const res = await fetch(url);
+      let url = `${API_BASE}/admin/users`;
+      if (userSearch.trim()) url += `?search=${encodeURIComponent(userSearch)}`;
+      const res = await fetch(url, {
+        headers: { Authorization: `Bearer ${sessionToken}` },
+      });
       if (res.ok) {
         const data = await res.json();
         setUsers(data.users || []);
+      } else if (res.status === 401) {
+        Alert.alert('Erro', 'Sessão de admin expirada. Entre de novo.');
+        lock();
       }
     } catch {
     } finally {
       setLoading(false);
       setRefreshing(false);
     }
-  }, [adminPassword, userSearch]);
+  }, [sessionToken, userSearch, lock]);
 
   const loadCoupons = useCallback(async () => {
     setLoading(true);
@@ -205,19 +299,63 @@ export default function AdminScreen() {
           <View style={styles.lockCard}>
             <Ionicons name="shield-checkmark" size={48} color={Colors.primary} />
             <Text style={styles.lockTitle}>Área Administrativa</Text>
-            <Text style={styles.lockSubtitle}>Digite a senha de admin para continuar</Text>
-            <TextInput
-              style={styles.lockInput}
-              placeholder="Senha de admin"
-              placeholderTextColor={Colors.textMuted}
-              value={passwordInput}
-              onChangeText={setPasswordInput}
-              secureTextEntry
-              onSubmitEditing={unlock}
-            />
-            <TouchableOpacity style={styles.lockBtn} onPress={unlock}>
-              <Text style={styles.lockBtnText}>Entrar</Text>
-            </TouchableOpacity>
+            {loginStep === 'password' ? (
+              <>
+                <Text style={styles.lockSubtitle}>Digite a senha de admin para continuar</Text>
+                <TextInput
+                  style={styles.lockInput}
+                  placeholder="Senha de admin"
+                  placeholderTextColor={Colors.textMuted}
+                  value={passwordInput}
+                  onChangeText={setPasswordInput}
+                  secureTextEntry
+                  editable={!loginLoading}
+                  onSubmitEditing={unlock}
+                />
+                <TouchableOpacity style={[styles.lockBtn, loginLoading && { opacity: 0.5 }]} onPress={unlock} disabled={loginLoading}>
+                  {loginLoading ? (
+                    <ActivityIndicator color="#fff" />
+                  ) : (
+                    <Text style={styles.lockBtnText}>Continuar</Text>
+                  )}
+                </TouchableOpacity>
+              </>
+            ) : (
+              <>
+                <Text style={styles.lockSubtitle}>
+                  Abra o app Authenticator e digite o código de 6 dígitos da conta MozHost admin
+                </Text>
+                <TextInput
+                  style={[styles.lockInput, styles.codeInput]}
+                  placeholder="000000"
+                  placeholderTextColor={Colors.textMuted}
+                  value={codeInput}
+                  onChangeText={(v) => setCodeInput(v.replace(/[^\d]/g, ''))}
+                  keyboardType="number-pad"
+                  maxLength={6}
+                  editable={!loginLoading}
+                  onSubmitEditing={submitCode}
+                  textContentType="oneTimeCode"
+                />
+                <TouchableOpacity style={[styles.lockBtn, loginLoading && { opacity: 0.5 }]} onPress={submitCode} disabled={loginLoading}>
+                  {loginLoading ? (
+                    <ActivityIndicator color="#fff" />
+                  ) : (
+                    <Text style={styles.lockBtnText}>Entrar</Text>
+                  )}
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={styles.backBtn}
+                  disabled={loginLoading}
+                  onPress={() => {
+                    setLoginStep('password');
+                    setChallenge('');
+                    setCodeInput('');
+                  }}>
+                  <Text style={styles.backBtnText}>Voltar</Text>
+                </TouchableOpacity>
+              </>
+            )}
           </View>
         </View>
       </>
@@ -504,6 +642,9 @@ const styles = StyleSheet.create({
   lockInput: { width: '100%', borderWidth: 1, borderColor: Colors.border, borderRadius: 10, padding: 14, fontSize: 15, color: Colors.text, backgroundColor: Colors.surfaceVariant, marginBottom: 16 },
   lockBtn: { width: '100%', backgroundColor: Colors.primary, borderRadius: 10, padding: 16, alignItems: 'center' },
   lockBtnText: { color: '#fff', fontSize: 16, fontWeight: '700' },
+  codeInput: { textAlign: 'center', fontSize: 24, fontWeight: '700', letterSpacing: 8 },
+  backBtn: { marginTop: 16, padding: 8, alignItems: 'center' },
+  backBtnText: { fontSize: 14, color: Colors.textSecondary, fontWeight: '600' },
   tabRow: { flexDirection: 'row', backgroundColor: Colors.surface, borderBottomWidth: 1, borderBottomColor: Colors.border },
   tab: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', paddingVertical: 14, gap: 6 },
   tabActive: { borderBottomWidth: 2, borderBottomColor: Colors.primary },

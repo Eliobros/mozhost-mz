@@ -22,7 +22,7 @@
   "production": {
     "android": {
       "serviceAccountKeyPath": "./mozhost-key.json",
-      "track": "alpha"
+      "track": "production"
     }
   }
 }
