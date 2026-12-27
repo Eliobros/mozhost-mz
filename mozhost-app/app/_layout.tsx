@@ -9,6 +9,7 @@ import { Colors } from '@/constants/Colors';
 import * as Notifications from 'expo-notifications';
 import * as Device from 'expo-device';
 import { api } from '@/services/api';
+import TotpGate from '@/components/TotpGate';
 
 // Configurar como as notificações aparecem quando app está aberto
 Notifications.setNotificationHandler({
@@ -53,7 +54,7 @@ async function registerForPushNotifications() {
 }
 
 function RootLayoutNav() {
-  const { isAuthenticated, isLoading, accountStatus } = useAuth();
+  const { isAuthenticated, isLoading, accountStatus, totpLocked } = useAuth();
   const segments = useSegments();
   const router = useRouter();
 
@@ -93,6 +94,16 @@ function RootLayoutNav() {
     );
   }
 
+  // 2FA activo + sessão salva → página do código antes de entrar no app.
+  if (totpLocked) {
+    return (
+      <SafeAreaView style={styles.safeArea}>
+        <StatusBar style="light" />
+        <TotpGate />
+      </SafeAreaView>
+    );
+  }
+
   return (
     <SafeAreaView style={styles.safeArea}>
       <StatusBar style="light" />
@@ -105,6 +116,8 @@ function RootLayoutNav() {
         <Stack.Screen name="qrcode" options={{ headerShown: true }} />
         <Stack.Screen name="connections" options={{ headerShown: true }} />
         <Stack.Screen name="coins" options={{ headerShown: true, title: 'Comprar Coins' }} />
+        <Stack.Screen name="vps" options={{ headerShown: true, title: 'VPS' }} />
+        <Stack.Screen name="emails" options={{ headerShown: true, title: 'Emails Pro' }} />
         <Stack.Screen name="plans" options={{ headerShown: true, title: 'Planos & Pagamentos' }} />
         <Stack.Screen name="suspended" options={{ headerShown: false }} />
       </Stack>

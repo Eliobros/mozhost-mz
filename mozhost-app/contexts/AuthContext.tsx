@@ -32,7 +32,15 @@ type AuthContextType = {
   isLoading: boolean;
   accountStatus: AccountStatus | null;
   refreshAccountStatus: () => Promise<void>;
-  login: (loginStr: string, password: string) => Promise<{ needsVerification?: boolean; method?: string }>;
+  /** Sessão salva mas à espera do código 2FA (ao reabrir o app). */
+  totpLocked: boolean;
+  login: (loginStr: string, password: string) => Promise<{ needsVerification?: boolean; method?: string; needsTotp?: boolean }>;
+  /** Passo 2 do login: código do Authenticator após a senha. */
+  completeTotpLogin: (code: string) => Promise<any>;
+  /** Desbloqueia a sessão salva com o código 2FA. */
+  verifyTotpUnlock: (code: string) => Promise<void>;
+  /** Se o 2FA estiver activo, bloqueia o ecrã actual (usado após login OAuth). */
+  lockIfTotpEnabled: () => Promise<void>;
   register: (data: any) => Promise<{ needsVerification?: boolean; method?: string; incompleteRegistration?: boolean }>;
   verifyCode: (code: string, method: string) => Promise<any>;
   resendCode: (method: string) => Promise<void>;
@@ -48,6 +56,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [accountStatus, setAccountStatus] = useState<AccountStatus | null>(null);
+  const [totpLocked, setTotpLocked] = useState(false);
+  const [pendingChallenge, setPendingChallenge] = useState<string | null>(null);
 
   useEffect(() => {
     checkAuth();
@@ -63,6 +73,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
       const data = await api.verifyToken();
       setUser(data.user);
+      // Sessão salva + 2FA activo → o app abre na página do código, mesmo com login guardado.
+      await lockIfTotpEnabled();
       await refreshAccountStatus().catch(() => {});
     } catch {
       await removeToken();
@@ -70,6 +82,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     } finally {
       setIsLoading(false);
     }
+  };
+
+  const lockIfTotpEnabled = async () => {
+    try {
+      const status = await api.get('/auth/2fa/status');
+      if (status.enabled) setTotpLocked(true);
+    } catch {
+      // Sem rede/estado: não bloqueia (o gate volta a ser avaliado no próximo arranque).
+    }
+  };
+
+  const verifyTotpUnlock = async (code: string) => {
+    await api.post('/auth/2fa/verify', { code });
+    setTotpLocked(false);
   };
 
   // Busca o status da conta (suspensa por trial expirado / plano sem renovação)
@@ -90,11 +116,29 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const login = async (loginStr: string, password: string) => {
     const data = await api.login(loginStr, password);
+    // 2FA activo: a senha passou, falta o código do Authenticator (passo 2 na tela de login).
+    if (data.twoFactorRequired) {
+      setPendingChallenge(data.challenge || null);
+      return { needsTotp: true };
+    }
     await setToken(data.token);
     await AsyncStorage.setItem('mozhost_user', JSON.stringify(data.user));
     setUser(data.user);
     await refreshAccountStatus().catch(() => {});
     return {};
+  };
+
+  const completeTotpLogin = async (code: string) => {
+    if (!pendingChallenge) {
+      throw { error: 'A confirmação expirou. Entre de novo com a senha.' };
+    }
+    const data = await api.loginTotp(pendingChallenge, code);
+    setPendingChallenge(null);
+    await setToken(data.token);
+    await AsyncStorage.setItem('mozhost_user', JSON.stringify(data.user));
+    setUser(data.user);
+    await refreshAccountStatus().catch(() => {});
+    return data;
   };
 
   const register = async (userData: any) => {
@@ -141,6 +185,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     await removeToken();
     await AsyncStorage.removeItem('mozhost_user');
     setUser(null);
+    setTotpLocked(false);
+    setPendingChallenge(null);
   };
 
   const refreshUser = async () => {
@@ -168,7 +214,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         isLoading,
         accountStatus,
         refreshAccountStatus,
+        totpLocked,
         login,
+        completeTotpLogin,
+        verifyTotpUnlock,
+        lockIfTotpEnabled,
         register,
         verifyCode,
         resendCode,

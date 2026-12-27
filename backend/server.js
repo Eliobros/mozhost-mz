@@ -316,6 +316,8 @@ io.on('connection', async (socket) => {
 // API ROUTES
 // ============================================
 app.use('/api/auth', authRoutes);
+// 2FA dos utilizadores (TOTP): /api/auth/2fa/* e /api/auth/login/2fa
+app.use('/api/auth', require('./routes/user2fa'));
 // Login do admin em 2 passos (senha + código do Authenticator); antes das demais rotas /api/admin.
 app.use('/api/admin', require('./routes/adminLogin'));
 app.use('/api/admin', adminRouter);

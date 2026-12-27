@@ -31,17 +31,51 @@ export default function SettingsScreen() {
 
   const isAdmin = user?.id === 6;
 
+  // Mesmas categorias do menu lateral da web (frontend/components/navigation.js).
   const sections: { title: string; items: MenuItem[] }[] = [
     {
-      title: 'Ferramentas',
+      title: 'Infraestrutura',
       items: [
         {
-          icon: 'terminal',
-          label: 'Terminal',
-          subtitle: 'Acesso direto ao terminal',
-          color: '#22c55e',
-          onPress: () => router.push('/terminal'),
+          icon: 'server',
+          label: 'Containers',
+          subtitle: 'Bots e APIs hospedados',
+          color: '#3b82f6',
+          onPress: () => router.push('/(tabs)/containers'),
         },
+        {
+          icon: 'cloud',
+          label: 'VPS',
+          subtitle: 'Servidores virtuais privados',
+          color: '#0ea5e9',
+          onPress: () => router.push('/vps'),
+        },
+        {
+          icon: 'layers',
+          label: 'Databases',
+          subtitle: 'Bancos de dados MySQL',
+          color: '#8b5cf6',
+          onPress: () => router.push('/(tabs)/database'),
+        },
+        {
+          icon: 'globe',
+          label: 'Domínios',
+          subtitle: 'Gerir domínios conectados',
+          color: '#0ea5e9',
+          onPress: () => router.push('/domains'),
+        },
+        {
+          icon: 'mail',
+          label: 'Emails Pro',
+          subtitle: 'E-mail corporativo no seu domínio',
+          color: '#f59e0b',
+          onPress: () => router.push('/emails'),
+        },
+      ],
+    },
+    {
+      title: 'Desenvolvedor',
+      items: [
         {
           icon: 'folder',
           label: 'Arquivos',
@@ -56,17 +90,12 @@ export default function SettingsScreen() {
           color: '#8b5cf6',
           onPress: () => router.push('/editor'),
         },
-      ],
-    },
-    {
-      title: 'Gestão',
-      items: [
         {
-          icon: 'globe',
-          label: 'Domínios',
-          subtitle: 'Gerir domínios conectados',
-          color: '#0ea5e9',
-          onPress: () => router.push('/domains'),
+          icon: 'terminal',
+          label: 'Terminal',
+          subtitle: 'Acesso direto ao terminal',
+          color: '#22c55e',
+          onPress: () => router.push('/terminal'),
         },
         {
           icon: 'git-branch',
@@ -74,6 +103,32 @@ export default function SettingsScreen() {
           subtitle: 'GitHub e integrações',
           color: '#f97316',
           onPress: () => router.push('/connections'),
+        },
+      ],
+    },
+    {
+      title: 'Conta',
+      items: [
+        {
+          icon: 'card',
+          label: 'Planos e Faturamento',
+          subtitle: 'Assinatura e pagamentos',
+          color: '#22c55e',
+          onPress: () => router.push('/plans'),
+        },
+        {
+          icon: 'wallet',
+          label: 'Comprar Coins',
+          subtitle: 'Saldo para containers e upgrades',
+          color: '#eab308',
+          onPress: () => router.push('/coins'),
+        },
+        {
+          icon: 'person',
+          label: 'Perfil',
+          subtitle: 'Conta, senha e 2FA',
+          color: '#3b82f6',
+          onPress: () => router.push('/(tabs)/profile'),
         },
         ...(isAdmin
           ? [
@@ -89,7 +144,7 @@ export default function SettingsScreen() {
       ],
     },
     {
-      title: 'Suporte',
+      title: 'Ajuda',
       items: [
         {
           icon: 'logo-whatsapp',

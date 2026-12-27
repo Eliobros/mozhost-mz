@@ -43,7 +43,7 @@ const registerPushToken = async (api: any) => {
 
 export default function LoginScreen() {
   const router = useRouter();
-  const { login, register, verifyCode, resendCode, setAuthUser, refreshAccountStatus } = useAuth();
+  const { login, register, verifyCode, resendCode, setAuthUser, refreshAccountStatus, completeTotpLogin, lockIfTotpEnabled } = useAuth();
 
   // WhatsApp/SMS temporariamente indisponíveis para verificação — use email.
   // Para reativar, basta mudar esta constante para true.
@@ -56,6 +56,8 @@ export default function LoginScreen() {
   const [success, setSuccess] = useState('');
   const [showVerifyStep, setShowVerifyStep] = useState(false);
   const [verificationMethod, setVerificationMethod] = useState('email');
+  const [showTotpStep, setShowTotpStep] = useState(false);
+  const [totpCode, setTotpCode] = useState('');
 
   const [showCompleteProfile, setShowCompleteProfile] = useState(false);
   const [oauthUsername, setOauthUsername] = useState('');
@@ -94,7 +96,14 @@ export default function LoginScreen() {
           setError('Preencha todos os campos');
           return;
         }
-        await login(formData.login, formData.password);
+        const loginResult = await login(formData.login, formData.password);
+
+        // 2FA activo: a senha passou — falta o código do Authenticator.
+        if ((loginResult as any).needsTotp) {
+          setShowTotpStep(true);
+          setSuccess('Senha aceite! Digite o código do seu Authenticator. 🔐');
+          return;
+        }
 
         // ✅ Registar push token após login bem sucedido
         await registerPushToken(api);
@@ -168,6 +177,27 @@ export default function LoginScreen() {
       } else {
         setError(err.message || 'Erro de conexão. Tente novamente.');
       }
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const handleTotpSubmit = async () => {
+    const clean = totpCode.replace(/\s+/g, '');
+    if (clean.length !== 6) {
+      setError('Digite o código de 6 dígitos do Authenticator');
+      return;
+    }
+    setIsLoading(true);
+    setError('');
+    try {
+      await completeTotpLogin(clean);
+      await registerPushToken(api);
+      setSuccess('Bem-vindo de volta! 🎉');
+      setTimeout(() => router.replace('/(tabs)'), 500);
+    } catch (err: any) {
+      setError(err.error || err.message || 'Código inválido ou já usado. Aguarde o próximo código.');
+      setTotpCode('');
     } finally {
       setIsLoading(false);
     }
@@ -283,6 +313,7 @@ export default function LoginScreen() {
         // senão o guard de rota em _layout.tsx devolve o usuário pro login
         // (isAuthenticated continua false e o nome temporário fica no ar).
         setAuthUser(data.user);
+        await lockIfTotpEnabled().catch(() => {});
         await refreshAccountStatus().catch(() => {});
         await registerPushToken(api);
         setSuccess('Login realizado com sucesso! 🎉');
@@ -309,6 +340,7 @@ export default function LoginScreen() {
       // Sincroniza o AuthContext com o usuário (nome escolhido) antes de
       // navegar, senão o guard de rota devolve o usuário pro login.
       setAuthUser(data.user);
+      await lockIfTotpEnabled().catch(() => {});
       await refreshAccountStatus().catch(() => {});
       await registerPushToken(api);
       setSuccess('Perfil completo! 🎉');
@@ -325,6 +357,8 @@ export default function LoginScreen() {
     setError('');
     setSuccess('');
     setShowVerifyStep(false);
+    setShowTotpStep(false);
+    setTotpCode('');
     setShowCompleteProfile(false);
     setFormData({
       login: '',
@@ -436,6 +470,40 @@ export default function LoginScreen() {
                 ) : (
                   <Text style={styles.submitText}>Continuar</Text>
                 )}
+              </TouchableOpacity>
+            </>
+          ) : showTotpStep ? (
+            <>
+              <View style={styles.inputGroup}>
+                <Text style={styles.label}>Código do Authenticator</Text>
+                <TextInput
+                  style={[styles.input, { fontSize: 24, textAlign: 'center', letterSpacing: 8, fontWeight: '700' }]}
+                  placeholder="000000"
+                  placeholderTextColor={Colors.textMuted}
+                  value={totpCode}
+                  onChangeText={(v) => { setTotpCode(v.replace(/[^\d]/g, '')); if (error) setError(''); }}
+                  keyboardType="number-pad"
+                  maxLength={6}
+                  textContentType="oneTimeCode"
+                  autoFocus
+                />
+                <Text style={styles.hint}>Abra o app Authenticator e digite o código da conta MozHost.</Text>
+              </View>
+              <TouchableOpacity
+                style={[styles.submitBtn, isLoading && styles.disabledBtn]}
+                onPress={handleTotpSubmit}
+                disabled={isLoading}>
+                {isLoading ? (
+                  <ActivityIndicator color="#fff" />
+                ) : (
+                  <Text style={styles.submitText}>Entrar</Text>
+                )}
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={{ marginTop: 12, alignItems: 'center' }}
+                disabled={isLoading}
+                onPress={() => { setShowTotpStep(false); setTotpCode(''); setError(''); }}>
+                <Text style={{ color: '#93c5fd', fontSize: 14 }}>Voltar</Text>
               </TouchableOpacity>
             </>
           ) : !showVerifyStep ? (

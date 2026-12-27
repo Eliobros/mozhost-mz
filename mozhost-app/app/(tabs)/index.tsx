@@ -27,7 +27,6 @@ export default function DashboardScreen() {
   const { user, refreshUser } = useAuth();
   const router = useRouter();
   const [containers, setContainers] = useState<Container[]>([]);
-  const [coins, setCoins] = useState(0);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [stats, setStats] = useState({
@@ -45,7 +44,6 @@ export default function DashboardScreen() {
 
       const list = containerData.containers || [];
       setContainers(list);
-      setCoins(containerData.coins || 0);
 
       setStats({
         total: list.length,
@@ -119,13 +117,11 @@ export default function DashboardScreen() {
             <Text style={styles.welcomeText}>
               Olá, {user?.username || 'Usuário'}! 👋
             </Text>
-            <Text style={styles.planText}>
-              Plano {user?.plan?.toUpperCase() || 'FREE'}
-            </Text>
+            <Text style={styles.planText}>Bem-vindo de volta</Text>
           </View>
           <View style={styles.coinsBadge}>
-            <Ionicons name="wallet" size={16} color={Colors.coins} />
-            <Text style={styles.coinsText}>{coins}</Text>
+            <Ionicons name="diamond" size={16} color="#93c5fd" />
+            <Text style={styles.coinsText}>{user?.plan?.toUpperCase() || 'FREE'}</Text>
           </View>
         </View>
       </View>
@@ -289,9 +285,10 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   coinsText: {
-    color: Colors.coins,
+    color: '#fff',
     fontWeight: '700',
-    fontSize: 15,
+    fontSize: 13,
+    letterSpacing: 0.5,
   },
   statsRow: {
     flexDirection: 'row',

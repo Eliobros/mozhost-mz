@@ -7,6 +7,7 @@ const { body, validationResult } = require('express-validator');
 const database = require('../models/database');
 const authMiddleware = require('../middleware/auth');
 const passport = require('../utils/passport');
+const userTotp = require('../utils/userTotp');
 
 const router = express.Router();
 const { sendEmail, sendWelcomeEmail, generateCode } = require('../utils/email');
@@ -678,6 +679,17 @@ router.post('/login', [
     }
     if (preferredMethod === 'sms' && user.phone && !hasSMSVerified && (hasEmailVerified || hasWhatsAppVerified)) {
       console.log(`ℹ️ User ${user.username} logged in but has unverified SMS`);
+    }
+
+    // 2FA do utilizador (TOTP): por agora só pedimos o código a quem entra pelo app
+    // (header x-mozhost-client: app). A web ainda não tem ecrã de código, por isso
+    // não pedimos lá — assim ninguém fica bloqueado fora da conta.
+    if (Number(user.totp_enabled) === 1 && user.totp_secret && req.headers['x-mozhost-client'] === 'app') {
+      return res.json({
+        twoFactorRequired: true,
+        challenge: userTotp.signChallenge(user),
+        expiresIn: userTotp.CHALLENGE_TTL_S
+      });
     }
 
     // Gerar token JWT

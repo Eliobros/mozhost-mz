@@ -93,7 +93,8 @@ export const api = {
   async login(login: string, password: string) {
     const response = await fetch(`${API_BASE_URL}/auth/login`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      // O header identifica o app: só assim o backend pede o código 2FA (a web ainda não tem esse ecrã).
+      headers: { 'Content-Type': 'application/json', 'X-MozHost-Client': 'app' },
       body: JSON.stringify({ login, password }),
     });
     const data = await response.json();
@@ -117,6 +118,20 @@ export const api = {
       body: JSON.stringify(userData),
     });
     const data = await response.json();
+    if (!response.ok) {
+      throw { status: response.status, ...data };
+    }
+    return data;
+  },
+
+  // Passo 2 do login com 2FA (TOTP): troca challenge + código pela sessão.
+  async loginTotp(challenge: string, code: string) {
+    const response = await fetch(`${API_BASE_URL}/auth/login/2fa`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ challenge, code }),
+    });
+    const data = await response.json().catch(() => ({}));
     if (!response.ok) {
       throw { status: response.status, ...data };
     }

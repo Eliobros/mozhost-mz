@@ -147,6 +147,22 @@ class Database {
         console.log('✅ Made password_hash nullable for OAuth users');
       } catch (e) {}
 
+      // 2FA do utilizador (TOTP activado no perfil do app)
+      try {
+        await this.query(`ALTER TABLE users ADD COLUMN totp_secret VARCHAR(64) NULL`);
+        console.log('✅ Added totp_secret column');
+      } catch (e) {}
+
+      try {
+        await this.query(`ALTER TABLE users ADD COLUMN totp_enabled TINYINT(1) NOT NULL DEFAULT 0`);
+        console.log('✅ Added totp_enabled column');
+      } catch (e) {}
+
+      try {
+        await this.query(`ALTER TABLE users ADD COLUMN totp_last_step BIGINT NOT NULL DEFAULT -1`);
+        console.log('✅ Added totp_last_step column');
+      } catch (e) {}
+
       // Verificar e corrigir a tabela de containers
       try {
         await this.query(`

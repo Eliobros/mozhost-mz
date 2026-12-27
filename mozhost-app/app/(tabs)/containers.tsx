@@ -184,6 +184,30 @@ export default function ContainersScreen() {
     }
   };
 
+  const handleRecreate = (container: Container) => {
+    Alert.alert(
+      'Recriar Container',
+      `Recriar "${container.name}" a partir dos arquivos guardados? Os arquivos e a configuração mantêm-se — só o processo é reconstruído.`,
+      [
+        { text: 'Cancelar', style: 'cancel' },
+        {
+          text: 'Recriar',
+          onPress: async () => {
+            setActionLoading((prev) => ({ ...prev, [container.id]: 'recreate' }));
+            try {
+              await api.post(`/containers/${container.id}/recreate`);
+              await loadContainers();
+            } catch (err: any) {
+              Alert.alert('Erro', err.message || err.error || 'Falha ao recriar container');
+            } finally {
+              setActionLoading((prev) => ({ ...prev, [container.id]: '' }));
+            }
+          },
+        },
+      ]
+    );
+  };
+
   const handleDelete = (id: number, name: string) => {
     Alert.alert(
       'Deletar Container',
@@ -532,6 +556,20 @@ export default function ContainersScreen() {
                     onPress={() => handleUpgradeStorage(container)}>
                     <Ionicons name="hardware-chip" size={16} color={Colors.primary} />
                     <Text style={[styles.actionChipText, { color: Colors.primary }]}>Storage</Text>
+                  </TouchableOpacity>
+
+                  <TouchableOpacity
+                    style={[styles.actionChip, { backgroundColor: '#ede9fe' }]}
+                    onPress={() => handleRecreate(container)}
+                    disabled={!!actionLoading[container.id]}>
+                    {actionLoading[container.id] === 'recreate' ? (
+                      <ActivityIndicator size="small" color="#7c3aed" />
+                    ) : (
+                      <>
+                        <Ionicons name="construct" size={16} color="#7c3aed" />
+                        <Text style={[styles.actionChipText, { color: '#7c3aed' }]}>Recriar</Text>
+                      </>
+                    )}
                   </TouchableOpacity>
 
                   <TouchableOpacity

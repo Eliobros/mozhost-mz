@@ -10,7 +10,9 @@ import {
   Alert,
   Linking,
   ActivityIndicator,
+  Image,
 } from 'react-native';
+import * as Clipboard from 'expo-clipboard';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter, useFocusEffect } from 'expo-router';
 import { useAuth } from '@/contexts/AuthContext';
@@ -30,6 +32,13 @@ export default function ProfileScreen() {
   const [passwordForm, setPasswordForm] = useState({ current: '', new: '', confirm: '' });
   const [savingPassword, setSavingPassword] = useState(false);
   const [passwordMsg, setPasswordMsg] = useState({ type: '', text: '' });
+  // 2FA (TOTP)
+  const [totpStatus, setTotpStatus] = useState<'loading' | 'off' | 'on'>('loading');
+  const [totpSetup, setTotpSetup] = useState<{ secret: string; qrDataUrl: string | null } | null>(null);
+  const [totpCode, setTotpCode] = useState('');
+  const [totpDisablePassword, setTotpDisablePassword] = useState('');
+  const [totpBusy, setTotpBusy] = useState(false);
+  const [totpMsg, setTotpMsg] = useState({ type: '', text: '' });
 
   const loadData = useCallback(async () => {
     try {
@@ -74,6 +83,84 @@ export default function ProfileScreen() {
       setCouponMessage({ type: 'error', text: err.message || 'Erro ao resgatar cupom' });
     } finally {
       setRedeemingCoupon(false);
+    }
+  };
+
+  const loadTotpStatus = useCallback(async () => {
+    try {
+      const data = await api.get('/auth/2fa/status');
+      setTotpStatus(data.enabled ? 'on' : 'off');
+    } catch {
+      setTotpStatus('off');
+    }
+  }, []);
+
+  useEffect(() => {
+    loadTotpStatus();
+  }, [loadTotpStatus]);
+
+  const handleStartTotpSetup = async () => {
+    setTotpBusy(true);
+    setTotpMsg({ type: '', text: '' });
+    try {
+      const data = await api.post('/auth/2fa/setup');
+      setTotpSetup({ secret: data.secret, qrDataUrl: data.qrDataUrl || null });
+      setTotpCode('');
+    } catch (err: any) {
+      setTotpMsg({ type: 'error', text: err.error || err.message || 'Erro ao iniciar a configuração do 2FA' });
+    } finally {
+      setTotpBusy(false);
+    }
+  };
+
+  const handleCopySetupCode = async () => {
+    if (!totpSetup) return;
+    await Clipboard.setStringAsync(totpSetup.secret);
+    Alert.alert('Copiado', 'Código de configuração copiado. Cole-o no app Authenticator.');
+  };
+
+  const handleEnableTotp = async () => {
+    const clean = totpCode.replace(/\s+/g, '');
+    if (clean.length !== 6) {
+      setTotpMsg({ type: 'error', text: 'Digite o código de 6 dígitos gerado pelo Authenticator' });
+      return;
+    }
+    setTotpBusy(true);
+    setTotpMsg({ type: '', text: '' });
+    try {
+      await api.post('/auth/2fa/enable', { code: clean });
+      setTotpStatus('on');
+      setTotpSetup(null);
+      setTotpCode('');
+      setTotpMsg({ type: 'success', text: '2FA activado! A partir do próximo login, o app vai pedir o código.' });
+    } catch (err: any) {
+      setTotpMsg({ type: 'error', text: err.error || err.message || 'Código inválido. Confira o Authenticator e tente de novo.' });
+    } finally {
+      setTotpBusy(false);
+    }
+  };
+
+  const handleDisableTotp = async () => {
+    const clean = totpCode.replace(/\s+/g, '');
+    if (clean.length !== 6 && !totpDisablePassword) {
+      setTotpMsg({ type: 'error', text: 'Digite o código actual do Authenticator (ou a senha da conta, se perdeu o acesso).' });
+      return;
+    }
+    setTotpBusy(true);
+    setTotpMsg({ type: '', text: '' });
+    try {
+      await api.post('/auth/2fa/disable', {
+        code: clean.length === 6 ? clean : undefined,
+        password: totpDisablePassword || undefined,
+      });
+      setTotpStatus('off');
+      setTotpCode('');
+      setTotpDisablePassword('');
+      setTotpMsg({ type: 'success', text: '2FA desactivado.' });
+    } catch (err: any) {
+      setTotpMsg({ type: 'error', text: err.error || err.message || 'Confirmação inválida.' });
+    } finally {
+      setTotpBusy(false);
     }
   };
 
@@ -253,6 +340,137 @@ export default function ProfileScreen() {
             </TouchableOpacity>
           </View>
         )}
+      </View>
+
+      {/* 2FA Section */}
+      <View style={styles.section}>
+        <Text style={styles.sectionTitle}>Segurança em dois passos (2FA)</Text>
+        <View style={styles.infoCard}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 8 }}>
+            <Ionicons
+              name={totpStatus === 'on' ? 'shield-checkmark' : 'shield-outline'}
+              size={20}
+              color={totpStatus === 'on' ? Colors.success : Colors.textSecondary}
+            />
+            <Text style={{ fontSize: 14, fontWeight: '600', color: Colors.text, flex: 1 }}>
+              {totpStatus === 'loading'
+                ? 'A verificar...'
+                : totpStatus === 'on'
+                  ? '2FA activo — o app pede o código ao entrar'
+                  : '2FA desactivado'}
+            </Text>
+          </View>
+          <Text style={{ fontSize: 13, color: Colors.textSecondary, lineHeight: 19, marginBottom: 12 }}>
+            Com o 2FA activo, além da senha, o app pede o código de 6 dígitos do Authenticator
+            em cada login — mesmo com a sessão salva.
+          </Text>
+
+          {totpMsg.text ? (
+            <View style={[styles.messageBox, totpMsg.type === 'success' ? styles.successBox : styles.errorBox]}>
+              <Ionicons name={totpMsg.type === 'success' ? 'checkmark-circle' : 'alert-circle'} size={16} color={totpMsg.type === 'success' ? Colors.success : Colors.error} />
+              <Text style={[styles.messageText, { color: totpMsg.type === 'success' ? Colors.success : Colors.error }]}>{totpMsg.text}</Text>
+            </View>
+          ) : null}
+
+          {totpStatus === 'off' && !totpSetup && (
+            <TouchableOpacity
+              style={[styles.couponBtn, { paddingVertical: 14, justifyContent: 'center', borderRadius: 10 }]}
+              onPress={handleStartTotpSetup}
+              disabled={totpBusy}>
+              {totpBusy ? <ActivityIndicator color="#fff" size="small" /> : (
+                <>
+                  <Ionicons name="shield-checkmark" size={18} color="#fff" />
+                  <Text style={styles.couponBtnText}>Activar 2FA</Text>
+                </>
+              )}
+            </TouchableOpacity>
+          )}
+
+          {totpStatus === 'off' && totpSetup && (
+            <View>
+              <Text style={{ fontSize: 13, color: Colors.textSecondary, lineHeight: 19, marginBottom: 12 }}>
+                1. Abra o app <Text style={{ fontWeight: '700', color: Colors.text }}>Authenticator</Text> e
+                leia o QR code abaixo (ou copie o código de configuração). 2. Digite aqui o código de 6 dígitos gerado e confirme.
+              </Text>
+              {totpSetup.qrDataUrl ? (
+                <View style={{ alignItems: 'center', marginBottom: 12 }}>
+                  <Image source={{ uri: totpSetup.qrDataUrl }} style={{ width: 220, height: 220 }} resizeMode="contain" />
+                </View>
+              ) : null}
+              <View style={{ backgroundColor: Colors.surfaceVariant, borderRadius: 8, padding: 12, marginBottom: 10 }}>
+                <Text selectable style={{ fontFamily: 'monospace', fontSize: 13, color: Colors.text, textAlign: 'center' }}>
+                  {totpSetup.secret}
+                </Text>
+              </View>
+              <TouchableOpacity
+                style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingVertical: 10, marginBottom: 12 }}
+                onPress={handleCopySetupCode}>
+                <Ionicons name="copy" size={16} color={Colors.primary} />
+                <Text style={{ fontSize: 13, fontWeight: '600', color: Colors.primary }}>
+                  Não consegue ler o QR code? Copie o código de configuração
+                </Text>
+              </TouchableOpacity>
+              <TextInput
+                style={[styles.couponInput, { textAlign: 'center', fontSize: 20, fontWeight: '700', letterSpacing: 6 }]}
+                placeholder="000000"
+                placeholderTextColor={Colors.textMuted}
+                value={totpCode}
+                onChangeText={(v) => setTotpCode(v.replace(/[^\d]/g, ''))}
+                keyboardType="number-pad"
+                maxLength={6}
+              />
+              <View style={{ flexDirection: 'row', gap: 10, marginTop: 12 }}>
+                <TouchableOpacity
+                  style={{ flex: 1, alignItems: 'center', paddingVertical: 14, borderRadius: 10, borderWidth: 1, borderColor: Colors.border }}
+                  disabled={totpBusy}
+                  onPress={() => { setTotpSetup(null); setTotpCode(''); setTotpMsg({ type: '', text: '' }); }}>
+                  <Text style={{ fontSize: 14, fontWeight: '600', color: Colors.textSecondary }}>Cancelar</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={[styles.couponBtn, { flex: 1, paddingVertical: 14, justifyContent: 'center', borderRadius: 10 }]}
+                  onPress={handleEnableTotp}
+                  disabled={totpBusy}>
+                  {totpBusy ? <ActivityIndicator color="#fff" size="small" /> : (
+                    <Text style={styles.couponBtnText}>Confirmar e activar</Text>
+                  )}
+                </TouchableOpacity>
+              </View>
+            </View>
+          )}
+
+          {totpStatus === 'on' && (
+            <View>
+              <TextInput
+                style={[styles.couponInput, { textAlign: 'center', fontSize: 20, fontWeight: '700', letterSpacing: 6 }]}
+                placeholder="Código actual (6 dígitos)"
+                placeholderTextColor={Colors.textMuted}
+                value={totpCode}
+                onChangeText={(v) => setTotpCode(v.replace(/[^\d]/g, ''))}
+                keyboardType="number-pad"
+                maxLength={6}
+              />
+              <TextInput
+                style={[styles.couponInput, { marginTop: 10 }]}
+                placeholder="Ou a senha da conta (se perdeu o Authenticator)"
+                placeholderTextColor={Colors.textMuted}
+                value={totpDisablePassword}
+                onChangeText={setTotpDisablePassword}
+                secureTextEntry
+              />
+              <TouchableOpacity
+                style={{ marginTop: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, backgroundColor: '#fef2f2', paddingVertical: 14, borderRadius: 10 }}
+                onPress={handleDisableTotp}
+                disabled={totpBusy}>
+                {totpBusy ? <ActivityIndicator color={Colors.error} size="small" /> : (
+                  <>
+                    <Ionicons name="shield-outline" size={18} color={Colors.error} />
+                    <Text style={{ fontSize: 14, fontWeight: '700', color: Colors.error }}>Desactivar 2FA</Text>
+                  </>
+                )}
+              </TouchableOpacity>
+            </View>
+          )}
+        </View>
       </View>
 
       {/* Logout */}
